@@ -9,6 +9,7 @@ Based on rustudio v0.11.4. This is a source snapshot, not an installed or certif
 - Experimental direct official API GET for a published place, with separate broader consent, exact universe/place checks, bounded local RBXL download and no overwrite. Nine additional focused tests; no live account proof.
 - Restricted Rust local automation CLI with bounded hierarchy/script reads, guarded copy-on-write edits, passive import qualification and trusted multi-client simulation.
 - Focused editor motion: tab selection/hover, reduced-motion setting and idle repaint guard. Ten actual egui tests and one CPU mesh fixture; full native integration remains pending.
+- Native local import and exact placed-GLB readback for embedded mesh/PBR payloads, with separate synthetic test fixture and never-overwrite output.
 - Separate local test profile, focused account tests, synthetic two-client fixture and guarded portable Windows build instructions.
 - Compatibility register, contribution process and source-only CI.
 

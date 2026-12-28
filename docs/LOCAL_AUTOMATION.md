@@ -33,6 +33,10 @@ It creates a temporary isolated fixture workspace, checks import and reopen, scr
 
 The optional legacy helpers in tools/agent_local are supplementary QA/format tools, not the primary command contract. Their Russian-language guide is retained. The preview also retains the inherited general-purpose MCP layer, disabled in the safe launcher; enabling it is a separate, trusted action.
 
+## Native asset import
+
+The editor also includes rustudio agent-local import / import-at / asset-proof. It uses its native Rust decoder/importer and independently reopens the serialized model to verify stored geometry/material content hashes, explicit placement and preserved source data. The separate tool is local, with copy-on-write output, not account access or cloud asset publication. See [native import](../tools/agent_local/NATIVE-IMPORT.md) for the public synthetic regression and exact command syntax.
+
 ## Start with an export
 
 For an actual Roblox project, use official Studio's local Save to File/Download a Copy workflow. Preserve an immutable timestamped export and its hash. An old published copy may omit recent collaborative edits. Use the copy locally and validate real gameplay with project-specific tests; do not publish or overwrite the original from an automated fixture workflow.

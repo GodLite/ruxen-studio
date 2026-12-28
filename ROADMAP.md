@@ -14,7 +14,8 @@ The order reflects risk and creator value. These are goals, not promised dates o
 - [ ] Replace legacy Python QA/optional automation paths where they duplicate the native command pipeline. Preserve Python only as an optional test driver when useful.
 - [x] Add focused editor tab/selection/hover motion with reduced-motion setting and component/idle tests.
 - [ ] Verify the integrated motion in desktop panels, menus and drag interactions, keyboard navigation and reduced motion. Measure actual idle redraws.
-- [ ] Verify native model/asset import (including GLB/PBR local content) through save/reopen and rendering; distinguish local references from hosted Roblox asset IDs.
+- [x] Verify native self-contained GLB placement and embedded PBR readback on a synthetic fixture.
+- [ ] Expand native import-format coverage and verify saved-model rendering, materials and placement in integrated desktop; distinguish local references from hosted Roblox asset IDs.
 - [ ] Real multi-client coverage: replication, respawn, persistence fixtures and independent client state. Stop reliably and report test witnesses.
 
 ## P2 — Compatibility and measured performance

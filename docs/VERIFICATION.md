@@ -44,6 +44,13 @@ The production local-content module was compiled without cfg(test) and executed 
 
 Vendor egui/epaint 0.36.2, Rust 1.101.0: ten focused tests passed (finite transitions, reversal, frame-rate sampling, reduced motion/time reset, marker resizing and visibility, actual pointer events, production strip directions/import and clipping), plus one optional actual mesh fixture export. A 1,000-frame forced component idle test caused zero new motion repaint requests; backend delay stayed MAX for every frame. This is not a measurement of full-app idle CPU/GPU, desktop FPS or native integration. A CPU-rasterized fixture was visually inspected, not a desktop screenshot.
 
+## Native GLB import — independent process/readback fixture
+
+    cargo build --locked -p rustudio-core --example agent_local
+    python3 tools/agent_local/verify_glb.py target/debug/examples/agent_local
+
+A generated, self-contained public fixture was imported by the native Rust decoder and reopened in a separate process: two MeshParts, six embedded content payloads, exact requested pivot (2, 3, 4), preserved original Luau Source. No external textures, credentials or uploaded assets. This verifies the representation and serialization on the tested fixture, not rendering or the integrated Windows GUI. The Python script generates the fixture and drives checks; native import itself is Rust.
+
 ## Release acceptance
 
 Each distributed binary must identify its exact source commit, target, toolchain, checksum, test results and known limitations. A typecheck, isolated harness or stock upstream engine test does not alone validate the complete fork runtime. Account consent, cloud authorization and publication are distinct from source-build checks.

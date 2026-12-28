@@ -16,7 +16,7 @@ We believe a fast editor should also be predictable: meaningful compatibility te
 
 | Capability | Current evidence |
 | --- | --- |
-| Local place/model editing | Inherited native editor and Rust serialization for Roblox formats. Test copies only; real-world round-trip coverage is incomplete. |
+| Local place/model editing | Native editor and Rust serialization for Roblox formats. Native self-contained GLB import/placement plus local mesh and PBR payload readback on a synthetic fixture; broader round-trip coverage incomplete. |
 | Local server + clients | Two distinct client identities exchanged RemoteEvents with the server and reached a verified EndTest on a synthetic fixture in Linux. Independent simulator, not official Roblox clients. |
 | Rust automation CLI | Inspect hierarchy, read scripts, save guarded script edits to a new file, qualify passive imports, run trusted local multiplayer tests. JSON results; no Python required for these operations. |
 | Direct account sign-in | OAuth 2.0 PKCE profile flow with explicit consent and no cookie import or relay. Focused protocol/UI tests with local test endpoints; live account consent not yet verified. |

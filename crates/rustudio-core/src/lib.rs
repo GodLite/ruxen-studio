@@ -57,6 +57,10 @@ pub mod task;
 pub mod apply_budget;
 pub mod assets;
 pub mod asset_import;
+#[cfg(not(target_arch = "wasm32"))]
+pub mod agent_local;
+#[cfg(not(target_arch = "wasm32"))]
+mod agent_asset_proof;
 pub mod local_assets;
 pub mod asset_work;
 pub mod bench;
