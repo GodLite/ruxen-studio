@@ -245,18 +245,28 @@ fn copy_recursive(src: &Path, dst: &Path) -> std::io::Result<()> {
     }
 }
 
-/// Roblox Studio installed on this Mac (`RobloxStudio.app` in /Applications
-/// or ~/Applications): the folder holding `content/`, `ExtraContent/` and
-/// `PlatformContent/`, laid out like the Windows install and the CDN
-/// packages. None on other systems.
+#[cfg(any(windows, test))]
+#[path = "windows_content_root.rs"]
+mod windows_content_root;
+
+/// Installed native Studio content. Windows only checks the local profile's Roblox/Versions
+/// folder (the redirected directory when an isolated agent test profile is active).
 pub fn installed_studio() -> Option<PathBuf> {
-    if !cfg!(target_os = "macos") {
-        return None;
+    #[cfg(windows)]
+    {
+        static ROOT: std::sync::OnceLock<Option<PathBuf>> = std::sync::OnceLock::new();
+        return ROOT.get_or_init(|| windows_content_root::find(&data().join("Roblox/Versions"))).clone();
     }
-    [PathBuf::from("/Applications"), home().join("Applications")]
-        .into_iter()
-        .map(|a| a.join("RobloxStudio.app/Contents/Resources"))
-        .find(|r| r.join("ExtraContent/scripts/PlayerScripts").is_dir() && r.join("content").is_dir())
+    #[cfg(not(windows))]
+    {
+        if !cfg!(target_os = "macos") {
+            return None;
+        }
+        [PathBuf::from("/Applications"), home().join("Applications")]
+            .into_iter()
+            .map(|a| a.join("RobloxStudio.app/Contents/Resources"))
+            .find(|r| r.join("ExtraContent/scripts/PlayerScripts").is_dir() && r.join("content").is_dir())
+    }
 }
 
 /// Newest local Windows Roblox Studio install under `%LOCALAPPDATA%\Roblox\Versions`

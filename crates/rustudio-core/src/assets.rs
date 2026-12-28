@@ -77,6 +77,10 @@ pub fn content_dir() -> PathBuf {
             return PathBuf::from(p);
         }
     }
+    if let Some(root) = std::env::var_os("RUSTUDIO_STUDIO_DIR").filter(|p| !p.is_empty()) {
+        let local = PathBuf::from(root).join("content");
+        if local.is_dir() { return local; }
+    }
     let link = crate::paths::data().join("rustudio/content");
     if !link.exists() {
         // No link to a Studio install: Studio installed on this Mac, else

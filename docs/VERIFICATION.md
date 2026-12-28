@@ -53,7 +53,11 @@ A generated, self-contained public fixture was imported by the native Rust decod
 
 ## Product identity
 
-The native title/caption, welcome and About surfaces now identify Ruxen Studio and retain original rustudio attribution. The original repository-native SVG was converted to a 256×256 RGBA PNG and a seven-resolution (16–256) Windows ICO; both decoded successfully in the asset check. Technical package, protocol and profile identifiers remain unchanged. Actual native window rendering and updated full-build title tests are pending in the Windows acceptance run.
+The native title/caption, welcome and About surfaces now identify Ruxen Studio and retain original rustudio attribution. The original repository-native SVG was converted to a 256×256 RGBA PNG and a seven-resolution (16–256) Windows ICO; both decoded successfully in the asset check. Technical package, protocol and profile identifiers remain unchanged. Rust syntax parsed successfully for all nine changed Rust files. Actual native window rendering and updated full-build title tests are pending in the Windows acceptance run.
+
+## Existing local Studio content — Windows discovery
+
+The separate production discovery module passed two Linux tests on synthetic Windows-style installation trees: invalid program/Player-only or incomplete directory, reparse alias, missing executable, freshest complete installation and fallback. The same module cross-linked as PE32+ AMD64. Discovery uses only the active profile's installation directory or the explicitly selected local content; it neither installs Studio nor searches account files. A real Windows installation/runtime test remains pending.
 
 ## Release acceptance
 

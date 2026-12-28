@@ -46,7 +46,7 @@ On Windows the safer first-build path is:
 
 It stages a new portable folder, includes the separate local-only test binary and records SHA-256 checksums. It neither installs the editor nor changes the Windows shell or starts an application. Follow the [build and rollback guide](docs/OPEN_CLOUD_LOGIN.md). The build's success does not replace a runtime smoke test.
 
-This native preview uses locally available Studio content and will not automatically install Studio content or fetch the legacy death sound. See [the local content policy](docs/COMPATIBILITY.md). Missing built-in resources may affect fidelity.
+This native preview uses locally available Studio content and will not automatically install Studio content or fetch the legacy death sound. See [the local content policy](docs/COMPATIBILITY.md). Missing built-in resources may affect fidelity. On Windows, local-content discovery now selects an existing complete installation in the active profile; a trusted local folder can also be selected through RUSTUDIO_STUDIO_DIR. The discovery module passed synthetic checks and a Windows cross-link; actual native runtime remains pending.
 
 On Linux, build first and open a **copy** of a trusted local place. Do not start a live Roblox session. No account is needed to edit local files. The [local automation guide](docs/LOCAL_AUTOMATION.md) explains how to set up a restricted project directory and run a test fixture.
 
