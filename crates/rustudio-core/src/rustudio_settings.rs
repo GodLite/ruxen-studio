@@ -491,7 +491,7 @@ pub const OPTS: &[Opt] = &[
         key: "classic_death_sound",
         cat: "Assets",
         label: "Classic death sound",
-        desc: "Downloads the classic \"oof\" once from Roblox's CDN and plays it for the death sound; off plays Studio's replacement.",
+        desc: "Use the classic death sound only if it is already present locally; otherwise use the installed Studio sound. This editor does not download it.",
         env: "RUSTUDIO_NO_STUDIO_FETCH",
         kind: OptKind::Bool,
     },
@@ -1093,13 +1093,13 @@ pub fn client_link_now() -> bool {
 
 /// Fetch the classic death sound: off under `RUSTUDIO_NO_STUDIO_FETCH`.
 pub fn classic_death_sound_fetch() -> bool {
-    resolve_off_switch(env("RUSTUDIO_NO_STUDIO_FETCH").is_some(), saved("classic_death_sound").as_ref(), true)
+    !crate::studio_content::LOCAL_STUDIO_CONTENT_ONLY && resolve_off_switch(env("RUSTUDIO_NO_STUDIO_FETCH").is_some(), saved("classic_death_sound").as_ref(), true)
 }
 
 /// Play the classic death sound once fetched. `RUSTUDIO_NO_STUDIO_FETCH`
 /// only stops downloads (as before), so with it set a fetched file still plays.
 pub fn classic_death_sound_use() -> bool {
-    env("RUSTUDIO_NO_STUDIO_FETCH").is_some() || saved("classic_death_sound").and_then(|v| v.as_bool()).unwrap_or(true)
+    saved("classic_death_sound").and_then(|v| v.as_bool()).unwrap_or(true)
 }
 
 /// The GitHub release check at start (`RUSTUDIO_UI_SHOTS` keeps it off too).
@@ -1486,7 +1486,7 @@ pub fn shown(o: &Opt) -> Shown {
         "addon_font_pack" => Shown::Text(addon_font_pack()),
         "addon_keymap" => Shown::Text(addon_keymap()),
         "project_any_path" => Shown::Bool(project_any_path()),
-        "classic_death_sound" => Shown::Bool(classic_death_sound_fetch()),
+        "classic_death_sound" => Shown::Bool(classic_death_sound_use()),
         "debug_logging" => Shown::Bool(debug_logging()),
         "update_check" => Shown::Bool(update_check()),
         "local_assets" => Shown::Path(local_assets().map(|p| p.display().to_string()).unwrap_or_default()),

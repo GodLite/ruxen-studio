@@ -1,6 +1,7 @@
 @echo off
 setlocal
 rem Trust-minimizing first run. Select a local test copy with File > Open.
+set "RUSTUDIO_NO_STUDIO_FETCH=1"
 set "RUSTUDIO_NO_PLUGINS=1"
 set "RUSTUDIO_NO_ADDONS=1"
 set "RUSTUDIO_NO_UPDATE_CHECK=1"

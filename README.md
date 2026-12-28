@@ -25,7 +25,7 @@ We believe a fast editor should also be predictable: meaningful compatibility te
 | Rendering and editor panels | Based on upstream egui, wgpu, Luau and physics integration. Visual and performance parity remain active goals. |
 | Desktop distribution | Source and guarded Windows build script, not a verified Ruxen release binary. Web/proxy distribution is disabled for this preview. |
 
-See the [compatibility matrix](docs/COMPATIBILITY.md) for what has actually been exercised and what remains missing. Read the [account security model](docs/OPEN_CLOUD_LOGIN.md) before signing in. An owner-controlled Roblox OAuth app must be registered and consent granted. [Published-place copies](docs/OPEN_CLOUD_SNAPSHOTS.md) are optional and require a broader permission; leave it off unless needed.
+See the [compatibility matrix](docs/COMPATIBILITY.md) and [verification receipts](docs/VERIFICATION.md) for what has actually been exercised and what remains missing. Read the [account security model](docs/OPEN_CLOUD_LOGIN.md) before signing in. An owner-controlled Roblox OAuth app must be registered and consent granted. [Published-place copies](docs/OPEN_CLOUD_SNAPSHOTS.md) are optional and require a broader permission; leave it off unless needed.
 
 ## Get started
 
@@ -45,6 +45,8 @@ On Windows the safer first-build path is:
     .\tools\windows\build-direct-profile.ps1
 
 It stages a new portable folder, includes the separate local-only test binary and records SHA-256 checksums. It neither installs the editor nor changes the Windows shell or starts an application. Follow the [build and rollback guide](docs/OPEN_CLOUD_LOGIN.md). The build's success does not replace a runtime smoke test.
+
+This native preview uses locally available Studio content and will not automatically install Studio content or fetch the legacy death sound. See [the local content policy](docs/COMPATIBILITY.md). Missing built-in resources may affect fidelity.
 
 On Linux, build first and open a **copy** of a trusted local place. Do not start a live Roblox session. No account is needed to edit local files. The [local automation guide](docs/LOCAL_AUTOMATION.md) explains how to set up a restricted project directory and run a test fixture.
 

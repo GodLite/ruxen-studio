@@ -47,3 +47,7 @@ For upcoming changes record the build, fixture checksum, OS/hardware, mode, warm
 ## Evidence scope
 
 The initial source preview combines isolated Rust tests and a Linux stock-runtime fixture; it does not yet include a completed native GUI build, real account or owner project test. We will update this document when corresponding reproducible tests pass. See [update policy](UPDATE-POLICY.md).
+
+### Studio built-ins (native)
+
+Use the content folders from an existing, authorized local Roblox Studio installation. If automatic detection misses it, set `RUSTUDIO_STUDIO_DIR` to its root. Ruxen does not install or backfill Studio deployments, download a classic death sound, or convert missing built-in paths into remote asset IDs. With no local content, the local editor and its fallbacks remain available; some visuals, audio and CoreScripts will be absent. The legacy `--install-studio-content` flag now returns an explanatory error. This rule concerns built-ins: explicit Open Cloud account/snapshot requests are separate, and Play tests still require the documented outbound block.

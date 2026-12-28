@@ -13,6 +13,7 @@ Based on rustudio v0.11.4. This is a source snapshot, not an installed or certif
 
 ### Changed
 - Disabled old native cookie/Quick Login constructors, web-relay account flow and upstream updater in this preview.
+- Default native local-content policy: no automatic Studio package or legacy sound downloads; retain local installed content. Do not equate this with a general network sandbox for arbitrary assets/plugins.
 - Corrected the existing local multi-client MCP mode declaration, without enabling the general-purpose server automatically.
 - Ruxen project identity and public documentation. Existing executable names remain inherited pending the packaging migration.
 

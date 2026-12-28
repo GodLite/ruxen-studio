@@ -1,24 +1,7 @@
-//! Roblox Studio's built-in content, downloaded on demand.
-//!
-//! rustudio ships no Roblox files. When this machine has no Studio install
-//! (no `RUSTUDIO_STUDIO_DIR`, no `~/.local/share/rustudio/content` link),
-//! rustudio downloads the parts of Studio it reads from Roblox's own
-//! deployment CDN (`setup.rbxcdn.com`), the same packages the Studio
-//! installer and Linux launchers such as Vinegar fetch, and unpacks them in
-//! Studio's folder layout under `~/.local/share/rustudio/studio`:
-//!
-//! - `content/{avatar,fonts,sky,sounds,textures,models,configs}`: default
-//!   characters, fonts, sky, sounds and `rbxasset://` textures,
-//! - `PlatformContent/pc/{textures,terrain,fonts}`: studs, terrain colours,
-//! - `ExtraContent/{scripts,models,textures}`: the default PlayerModule
-//!   (camera + controls), character sounds and other built-in scripts,
-//! - `ReflectionMetadata.xml`, taken alone out of `RobloxStudio.zip` with
-//!   HTTP range requests (about 30 KB instead of the 120 MB package).
-//!
-//! About 60 MB to download. `rustudio --install-studio-content` does it in
-//! the terminal; a normal launch does it in the background the first time
-//! (`RUSTUDIO_NO_STUDIO_FETCH=1` turns that off).
-
+//! Local Studio content policy. Ruxen reads files that are already available to the
+//! user; it does not download the Studio deployment, backfill missing files, or
+//! retrieve legacy sounds. The upstream implementation remains below the closed
+//! policy gates for source comparison; no environment variable enables it.
 #[cfg(not(target_arch = "wasm32"))]
 use std::io::{Read, Seek, SeekFrom};
 #[cfg(target_arch = "wasm32")]
@@ -28,6 +11,10 @@ use std::path::{Path, PathBuf};
 use std::sync::atomic::AtomicBool;
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::Mutex;
+
+/// A binary policy, deliberately not a setting, environment variable or remote flag.
+pub(crate) const LOCAL_STUDIO_CONTENT_ONLY: bool = true;
+const LOCAL_NOTICE: &str = "Studio content is local-only. Select an existing Roblox Studio installation with RUSTUDIO_STUDIO_DIR. Missing built-in assets will not be downloaded.";
 
 /// (package, folder it unpacks into, relative to the Studio root).
 /// Play-critical packages (`extracontent-scripts.zip`, `content-avatar.zip`)
@@ -119,6 +106,15 @@ const BG_INSTALL_RETRY_COOLDOWN: std::time::Duration = std::time::Duration::from
 
 #[cfg(not(target_arch = "wasm32"))]
 pub fn spawn_background_install_if_missing() {
+    if LOCAL_STUDIO_CONTENT_ONLY {
+        static CHECK_ONCE: std::sync::Once = std::sync::Once::new();
+        CHECK_ONCE.call_once(|| {
+            if crate::default_scripts::studio_dir().is_none() {
+                post(false, LOCAL_NOTICE.into());
+            }
+        });
+        return;
+    }
     fetch_classic_oof_once();
     if std::env::var_os("RUSTUDIO_NO_STUDIO_FETCH").is_some() {
         return;
@@ -514,6 +510,7 @@ pub fn fetch_classic_oof_once() {}
 
 #[cfg(not(target_arch = "wasm32"))]
 pub fn fetch_classic_oof_once() {
+    if LOCAL_STUDIO_CONTENT_ONLY { return; }
     static STARTED: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
     // (RUSTUDIO_NO_STUDIO_FETCH or the rustudio option turns it off)
     if cfg!(test)
@@ -692,6 +689,7 @@ pub fn install(_progress: &dyn Fn(&str)) -> Result<String, String> {
 
 #[cfg(not(target_arch = "wasm32"))]
 pub fn install(progress: &dyn Fn(&str)) -> Result<String, String> {
+    if LOCAL_STUDIO_CONTENT_ONLY { return Err(LOCAL_NOTICE.into()); }
     let agent = agent();
     let v: serde_json::Value = serde_json::from_slice(&get(&agent, VERSION_URL, None)?)
         .map_err(|e| format!("version answer: {e}"))?;
@@ -1063,6 +1061,14 @@ impl Zip {
 mod tests {
     use super::*;
 
+    #[test]
+    fn local_only_policy_denies_cli_and_never_starts_fetch() {
+        assert!(super::LOCAL_STUDIO_CONTENT_ONLY);
+        assert!(super::install(&|_| panic!("must not attempt download")).is_err());
+        super::spawn_background_install_if_missing();
+        super::fetch_classic_oof_once();
+        assert!(!super::is_installing());
+    }
     #[test]
     fn refuses_escaping_paths() {
         let d = std::env::temp_dir().join(format!("rs-sc-test-{}", std::process::id()));

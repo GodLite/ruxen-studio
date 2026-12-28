@@ -337,7 +337,7 @@ tools (no window; each exits when done):
   --stats PLACE        counts of what is in a place
   --script PLACE PATTERN  print the scripts whose full name contains PATTERN
   --fetch-assets DIR ID…  download public assets by id into DIR
-  --install-studio-content  download Studio's built-in content from Roblox's CDN
+  --install-studio-content  unavailable here; use a locally installed Studio content folder
   --list-plugins [--json]   the local and installed plugins rustudio would load
   --install-plugin ID       Get (free) + download a Creator Store plugin; --update-plugin ID
   --uninstall-plugin ID     remove an installed plugin from rustudio
@@ -687,8 +687,7 @@ pub fn run() -> eframe::Result<()> {
             std::process::exit(code);
         }
     }
-    // `--install-studio-content`: download Studio's built-in content from
-    // Roblox's CDN into ~/.local/share/rustudio/studio, then exit.
+    // Compat flag: report local-only policy, fail without networking, then exit.
     if std::env::args().any(|a| a == "--install-studio-content") {
         match rustudio_core::studio_content::install(&|s| eprintln!("studio content: {s}")) {
             Ok(_) => std::process::exit(0),

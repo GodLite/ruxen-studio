@@ -374,6 +374,8 @@ fn resolve_case_insensitive(base: &Path, rel: &str) -> Option<PathBuf> {
 /// (Studio's content folder is on Windows). A file that is there locally
 /// (content/ or PlatformContent/pc) still wins.
 fn legacy_content(rest: &str) -> Option<u64> {
+    // A missing built-in path is not consent to fetch a replacement asset ID.
+    if crate::studio_content::LOCAL_STUDIO_CONTENT_ONLY { return None; }
     static TABLE: std::sync::OnceLock<HashMap<String, u64>> = std::sync::OnceLock::new();
     let table = TABLE.get_or_init(|| legacy_table(&content_dir()));
     legacy_lookup(table, rest)
@@ -7628,6 +7630,11 @@ mod tests {
         );
     }
 
+    #[test]
+    fn local_only_missing_builtin_is_not_a_network_asset_id() {
+        assert!(asset_ref("rbxasset://fonts/sword.mesh").is_none());
+        assert!(asset_ref("rbxasset://sounds/uuhhh.mp3").is_none());
+    }
     #[test]
     fn legacy_content_maps_to_asset_ids() {
         // Studio's LegacyContentTable: these files left content/ long ago.
