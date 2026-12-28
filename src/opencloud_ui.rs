@@ -147,6 +147,7 @@ fn render(ui: &mut egui::Ui, v: &mut View) {
     }
     ui.heading("Roblox account");
     ui.label("Direct Roblox sign-in • Open Cloud");
+    ui.small("Ruxen Studio is independent; continue through official Roblox consent.");
     if let Some(who) = &v.user {
         ui.label(format!(
             "Signed in as {}",
@@ -434,6 +435,7 @@ mod tests {
             collect(&c.shape, &mut text)
         }
         assert!(text.contains("Direct Roblox sign-in"));
+        assert!(text.contains("Ruxen Studio is independent"));
         assert!(text.contains("public client ID"));
         assert!(text.contains("Sign in with Roblox"));
         assert!(text.contains("Read experience details"));

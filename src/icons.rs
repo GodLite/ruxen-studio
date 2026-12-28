@@ -2,29 +2,13 @@
 
 use egui::{Painter, Rect, Sense, Vec2};
 
-/// The same embedded artwork is used in the chrome and native window icon.
-const LOGO_PNG: &[u8] = include_bytes!("../assets/icons/rustudio-256.png");
-/// Compact 64x64 December logo variant (~8 KB) used for the corner logo and window icon.
-const CHRISTMAS_LOGO_PNG: &[u8] = include_bytes!("../assets/icons/rustudio-christmas-64.png");
+/// Our independent product mark, used in native/editor chrome.
+const LOGO_PNG: &[u8] = include_bytes!("../assets/icons/ruxen-256.png");
 
-/// Recolor the regular app icon for the menu. Preserve its silhouette and
-/// use the original shading as opacity so the eyes and tile edges stay visible.
+/// Paint the same full-color Ruxen mark in the menu without altering its hitbox.
 pub fn paint_menu_logo(p: &Painter, badge: Rect) {
     let r = Rect::from_center_size(badge.center(), Vec2::splat(20.0));
-    let tint = if rustudio_engine::theme::is_dark() {
-        egui::Color32::WHITE
-    } else {
-        rustudio_engine::theme::text()
-    };
-    paint_logo_texture(p, r, "rustudio-menu-logo", tint, || {
-        let mut icon = image::load_from_memory(LOGO_PNG).expect("embedded Rustudio icon").to_rgba8();
-        for pixel in icon.pixels_mut() {
-            let [r, g, b, a] = pixel.0;
-            let value = r.max(g).max(b);
-            pixel.0 = [255, 255, 255, ((a as u16 * value as u16) / 255) as u8];
-        }
-        image::imageops::resize(&icon, 64, 64, image::imageops::FilterType::Lanczos3).into_raw()
-    });
+    paint_logo_texture(p, r, "rustudio-menu-logo", egui::Color32::WHITE, || logo_rgba(64));
 }
 
 pub fn paint_logo(p: &Painter, r: Rect) {
@@ -71,9 +55,9 @@ pub fn logo(ui: &mut egui::Ui, size: f32) {
 
 /// RGBA pixels of the logo for the window icon.
 pub fn logo_rgba(size: u32) -> Vec<u8> {
-    let bytes = if crate::christmas::is_active() { CHRISTMAS_LOGO_PNG } else { LOGO_PNG };
+    let bytes = LOGO_PNG;
     let image = image::load_from_memory(bytes)
-        .expect("embedded Rustudio icon must be a valid PNG")
+        .expect("embedded Ruxen icon must be a valid PNG")
         .to_rgba8();
     if image.width() == size && image.height() == size {
         return image.into_raw();

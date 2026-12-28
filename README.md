@@ -38,7 +38,7 @@ Clone this repository, then use Rust stable (including Cargo), a supported nativ
     cargo build --locked --release -p rustudio --bin rustudio
     cargo build --locked --release --manifest-path tools/rustudio-local-agent/Cargo.toml
 
-The current binary/package names remain **rustudio** and **rustudio-local-agent** for compatibility with the inherited source. A product-wide binary/icon migration is a later release goal.
+The source now uses the Ruxen Studio visible title and a distinct native icon; the binary/package names remain **rustudio** and **rustudio-local-agent** for compatibility. Broader installer and package identity changes remain future work.
 
 On Windows the safer first-build path is:
 

@@ -51,6 +51,10 @@ Vendor egui/epaint 0.36.2, Rust 1.101.0: ten focused tests passed (finite transi
 
 A generated, self-contained public fixture was imported by the native Rust decoder and reopened in a separate process: two MeshParts, six embedded content payloads, exact requested pivot (2, 3, 4), preserved original Luau Source. No external textures, credentials or uploaded assets. This verifies the representation and serialization on the tested fixture, not rendering or the integrated Windows GUI. The Python script generates the fixture and drives checks; native import itself is Rust.
 
+## Product identity
+
+The native title/caption, welcome and About surfaces now identify Ruxen Studio and retain original rustudio attribution. The original repository-native SVG was converted to a 256×256 RGBA PNG and a seven-resolution (16–256) Windows ICO; both decoded successfully in the asset check. Technical package, protocol and profile identifiers remain unchanged. Actual native window rendering and updated full-build title tests are pending in the Windows acceptance run.
+
 ## Release acceptance
 
 Each distributed binary must identify its exact source commit, target, toolchain, checksum, test results and known limitations. A typecheck, isolated harness or stock upstream engine test does not alone validate the complete fork runtime. Account consent, cloud authorization and publication are distinct from source-build checks.

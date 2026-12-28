@@ -1457,7 +1457,7 @@ pub fn run() -> eframe::Result<()> {
         height: 64,
     };
     let mut viewport = egui::ViewportBuilder::default()
-        .with_title("rustudio")
+        .with_title("Ruxen Studio")
         .with_app_id("rustudio")
         .with_icon(icon);
     if !harness.run.no_ui && window_chrome::enabled() {
