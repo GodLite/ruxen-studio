@@ -4934,6 +4934,7 @@ impl TabViewer for Viewer<'_> {
     }
 
     fn on_tab_button(&mut self, tab: &mut Tab, response: &egui::Response) {
+        crate::ui_motion::dock_button_cue(response);
         if !response.clicked() || !self.ed.game.is_multi_window() {
             return;
         }

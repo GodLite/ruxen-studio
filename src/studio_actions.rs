@@ -33,9 +33,15 @@ fn command_item(ui: &mut egui::Ui, command: Option<&str>, label: &str, shortcut:
     let sense = if enabled { Sense::click() } else { Sense::hover() };
     let (r, resp) = ui.allocate_exact_size(Vec2::new(w, 22.0), sense);
     let p = ui.painter();
-    if enabled && resp.hovered() && !crate::editor_chrome::paint(p, r, rustudio_addons::chrome::Role::Hover) {
-        p.rect_filled(r, 2.0, theme::hover_bg());
+    let feedback = crate::ui_motion::feedback(&resp, (command, label), enabled);
+    use rustudio_addons::chrome::Role;
+    let custom_hover = crate::editor_chrome::has(Role::Hover) || crate::editor_chrome::has(Role::Selection);
+    if enabled && resp.hovered() && custom_hover {
+        crate::editor_chrome::paint(p, r, Role::Hover);
+    } else if enabled && !custom_hover && (feedback.hover > 0.0 || feedback.press > 0.0) {
+        p.rect_filled(r, 2.0, feedback.fill());
     }
+    feedback.press_edge(ui, r, 2.0);
     let c = if enabled { theme::text() } else { theme::text_dim() };
     if checked == Some(true) {
         let cr = Rect::from_center_size(egui::pos2(r.min.x + 11.0, r.center().y), Vec2::splat(14.0));

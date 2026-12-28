@@ -363,6 +363,14 @@ pub const OPTS: &[Opt] = &[
         kind: OptKind::Bool,
     },
     Opt {
+        key: "editor_ui_motion",
+        cat: "Interface",
+        label: "Editor interface motion",
+        desc: "Smooth ribbon selection and brief button/menu feedback. Off makes editor feedback instant; it never changes the viewport or a game's animations.",
+        env: "RUSTUDIO_EDITOR_UI_MOTION",
+        kind: OptKind::Bool,
+    },
+    Opt {
         key: "rotation_lock",
         cat: "Interface",
         label: "Rotation lock",
@@ -943,6 +951,14 @@ pub fn camera_invert_y() -> bool {
     )
 }
 
+/// Editor-only chrome motion (off is the reduced-motion option).
+pub fn editor_ui_motion() -> bool {
+    resolve_bool_on_default(
+        env("RUSTUDIO_EDITOR_UI_MOTION").as_deref(),
+        saved("editor_ui_motion").as_ref(),
+    )
+}
+
 /// Opt-in verbose debug logging (`RUSTUDIO_DEBUG_LOGGING`, then saved, then `false`).
 pub fn debug_logging() -> bool {
     resolve_bool_off_default(
@@ -1454,6 +1470,7 @@ pub fn shown(o: &Opt) -> Shown {
         "camera_sensitivity" => Shown::Float(camera_sensitivity()),
         "play_mouse_sensitivity" => Shown::Float(play_mouse_sensitivity()),
         "camera_invert_y" => Shown::Bool(camera_invert_y()),
+        "editor_ui_motion" => Shown::Bool(editor_ui_motion()),
         "rotation_lock" => Shown::Choice(performance_choice("rotation_lock")),
         "virtual_mouse" => Shown::Bool(virtual_mouse_enabled()),
         "virtual_mouse_sensitivity" => Shown::Choice(performance_choice("virtual_mouse_sensitivity")),

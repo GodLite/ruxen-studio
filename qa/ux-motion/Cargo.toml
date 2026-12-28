@@ -1,0 +1,16 @@
+[workspace]
+
+[package]
+name = "rustudio-ux-motion-qa"
+version = "0.1.0"
+edition = "2024"
+publish = false
+
+[dependencies]
+egui = { path = "../../vendor/egui" }
+
+[patch.crates-io]
+epaint = { path = "../../vendor/epaint" }
+
+[profile.test]
+debug = 0

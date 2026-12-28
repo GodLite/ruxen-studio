@@ -17,6 +17,7 @@ Run the commands relevant to your change. Avoid heavy or real-account tests unle
     cargo check --locked -p rustudio --bin rustudio
     cargo test --locked --manifest-path qa/direct-profile/Cargo.toml
     cargo test --locked --manifest-path tools/rustudio-local-agent/Cargo.toml
+    cargo test --locked --manifest-path qa/ux-motion/Cargo.toml
     cargo test --locked -p rustudio-account --lib direct_oauth_guards
 
 The local CLI's formatting is separate:

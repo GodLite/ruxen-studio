@@ -1429,6 +1429,12 @@ pub const MESH_UPLOAD_BUDGET_MS: f32 = 3.0; // mesh upload time per frame before
 pub const AUDIO_SYNC_DECODE_BYTES: usize = 64 << 10; // compressed audio decoded on the game thread per frame, so a cached AudioPlayer asset is ready in the frame it's parented; the rest decode on the workers (estimated: mp3s decoded here at 5-14 MB/s, so at most ~12 ms a frame; Roblox hands every AudioPlayer load off)
 pub const GUI_UNDRAWN_READS_PER_PASS: usize = 100; // listened, undrawn GUI objects whose box (and TextBounds) a layout-change pass works out; the rest wait for the next passes, their Changed that many frames late (estimated: a first read is ~50 µs, plus ~45 µs for its TextBounds; a game's ~2,200 at its start took 75-135 ms in one pass)
 pub const GPU_WORKER_EXIT_WAIT_S: f32 = 2.0; // most time an exit waits for worker threads still using the GPU device (light grid, pipelines, GUI mips) before going on anyway (estimated: a full light-grid build is ~0.1–0.5 s)
+// Editor-only chrome motion; 160 ms matches the existing setup-screen
+// selection transitions. Hover/release timings are estimates for direct input.
+pub const EDITOR_MOTION_SWITCH_S: f64 = 0.16;
+pub const EDITOR_MOTION_HOVER_S: f64 = 0.10;
+pub const EDITOR_MOTION_PRESS_S: f64 = 0.12;
+
 pub const APP_THROTTLE_FPS: f32 = 30.0; // frame rate while RunService:setThrottleFramerateEnabled(true) (a CoreScript page out of focus) (estimated: the Roblox client binary names an "Is30FpsThrottleEnabled" setting)
 
 // --------------------------------------------------- physical properties

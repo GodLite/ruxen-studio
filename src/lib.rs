@@ -96,6 +96,8 @@ pub mod engine_tables;
 pub mod icons;
 mod window_chrome;
 mod editor_chrome;
+mod ui_motion;
+mod ui_motion_model;
 pub mod bytecode_panel;
 pub mod drafts_panel;
 pub mod live_drafts;

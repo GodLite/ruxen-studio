@@ -22,7 +22,7 @@ We believe a fast editor should also be predictable: meaningful compatibility te
 | Direct account sign-in | OAuth 2.0 PKCE profile flow with explicit consent and no cookie import or relay. Focused protocol/UI tests with local test endpoints; live account consent not yet verified. |
 | Experience metadata | Optional universe:read grant for official metadata and latest config revision read. No cloud place editing, publish or Team Create provided by this flow. |
 | Published-place copy (experimental) | Optional broader legacy-asset:manage consent; official API GET for a published .rbxl, new local file only, bounded format screening and SHA-256. Tested with local responses, not a live account. No unpublished drafts. |
-| Rendering and editor panels | Based on upstream egui, wgpu, Luau and physics integration. Visual and performance parity remain active goals. |
+| Rendering and editor panels | Based on upstream egui, wgpu, Luau and physics integration. Focused native tab/selection/hover motion with reduced-motion option; component tests, not whole-editor visual parity. |
 | Desktop distribution | Source and guarded Windows build script, not a verified Ruxen release binary. Web/proxy distribution is disabled for this preview. |
 
 See the [compatibility matrix](docs/COMPATIBILITY.md) and [verification receipts](docs/VERIFICATION.md) for what has actually been exercised and what remains missing. Read the [account security model](docs/OPEN_CLOUD_LOGIN.md) before signing in. An owner-controlled Roblox OAuth app must be registered and consent granted. [Published-place copies](docs/OPEN_CLOUD_SNAPSHOTS.md) are optional and require a broader permission; leave it off unless needed.
@@ -54,9 +54,10 @@ On Linux, build first and open a **copy** of a trusted local place. Do not start
 
     cargo test --locked --manifest-path qa/direct-profile/Cargo.toml
     cargo test --locked --manifest-path tools/rustudio-local-agent/Cargo.toml
+    cargo test --locked --manifest-path qa/ux-motion/Cargo.toml
     cargo test --locked -p rustudio-account --lib direct_oauth_guards
 
-The OAuth harness uses loopback test endpoints, not your account. The separate Linux engine test driver is documented in [local automation](docs/LOCAL_AUTOMATION.md).
+The OAuth harness uses loopback test endpoints, not your account. Motion tests use the actual egui components and mesh fixtures; they are not native editor captures. The separate Linux engine test driver is documented in [local automation](docs/LOCAL_AUTOMATION.md).
 
 There are no verified, signed Ruxen binary releases at this stage. When we start distributing builds, releases will state their exact source commit, tested targets and SHA-256 checksums. Do not substitute an upstream release binary and call it a Ruxen build.
 

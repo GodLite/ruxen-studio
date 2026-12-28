@@ -38,6 +38,12 @@ Fixture identifiers (public source):
 
 The production local-content module was compiled without cfg(test) and executed twice: local Studio content present and absent. With no environment opt-in, a transport tripwire that would panic on network client creation remained untouched. Repeated startup/resume hooks, the legacy sound hook and CLI install refusal completed without changing either test directory. Two additional focused unit tests are included in the source; a full core suite and native Windows GUI have not yet been claimed.
 
+## Editor motion — actual egui component tests
+
+    cargo test --locked --manifest-path qa/ux-motion/Cargo.toml
+
+Vendor egui/epaint 0.36.2, Rust 1.101.0: ten focused tests passed (finite transitions, reversal, frame-rate sampling, reduced motion/time reset, marker resizing and visibility, actual pointer events, production strip directions/import and clipping), plus one optional actual mesh fixture export. A 1,000-frame forced component idle test caused zero new motion repaint requests; backend delay stayed MAX for every frame. This is not a measurement of full-app idle CPU/GPU, desktop FPS or native integration. A CPU-rasterized fixture was visually inspected, not a desktop screenshot.
+
 ## Release acceptance
 
 Each distributed binary must identify its exact source commit, target, toolchain, checksum, test results and known limitations. A typecheck, isolated harness or stock upstream engine test does not alone validate the complete fork runtime. Account consent, cloud authorization and publication are distinct from source-build checks.

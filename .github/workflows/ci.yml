@@ -30,6 +30,7 @@ jobs:
       - run: rustup default stable
       - run: cargo test --locked --manifest-path qa/direct-profile/Cargo.toml
       - run: cargo test --locked --manifest-path tools/rustudio-local-agent/Cargo.toml
+      - run: cargo test --locked --manifest-path qa/ux-motion/Cargo.toml
 
   desktop:
     name: Native desktop typecheck

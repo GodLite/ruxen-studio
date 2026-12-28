@@ -12,7 +12,8 @@ The order reflects risk and creator value. These are goals, not promised dates o
 ## P1 — Grow a cohesive editor
 - [ ] Consolidate editor actions and local automation into a typed Rust command registry, with an explicit permission boundary, undo/redo transactions and JSON schema. Keep arbitrary code execution and network write actions out of the default profile.
 - [ ] Replace legacy Python QA/optional automation paths where they duplicate the native command pipeline. Preserve Python only as an optional test driver when useful.
-- [ ] Polish panels, tabs, menus and drag interactions; test keyboard navigation and a reduced-motion option. No needless idle redraws.
+- [x] Add focused editor tab/selection/hover motion with reduced-motion setting and component/idle tests.
+- [ ] Verify the integrated motion in desktop panels, menus and drag interactions, keyboard navigation and reduced motion. Measure actual idle redraws.
 - [ ] Verify native model/asset import (including GLB/PBR local content) through save/reopen and rendering; distinguish local references from hosted Roblox asset IDs.
 - [ ] Real multi-client coverage: replication, respawn, persistence fixtures and independent client state. Stop reliably and report test witnesses.
 
