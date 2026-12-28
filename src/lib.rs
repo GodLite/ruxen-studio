@@ -38,6 +38,13 @@ pub mod update;
 pub mod account_ui;
 #[cfg(not(target_arch = "wasm32"))]
 mod opencloud_auth;
+#[cfg(not(target_arch="wasm32"))]
+fn choose_snapshot_folder() -> Option<std::path::PathBuf> {
+    #[cfg(not(any(target_os="ios",target_os="android")))]
+    { rfd::FileDialog::new().set_title("Choose a local folder for the place copy").pick_folder() }
+    #[cfg(any(target_os="ios",target_os="android"))]
+    { None }
+}
 #[cfg(not(target_arch = "wasm32"))]
 mod opencloud_ui;
 pub mod char_builder;

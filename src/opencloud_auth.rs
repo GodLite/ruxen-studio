@@ -17,6 +17,19 @@ const USERINFO: &str = "https://apis.roblox.com/oauth/v1/userinfo";
 pub const REDIRECT: &str = "http://localhost:43821/rustudio/callback";
 const CALLBACK: &str = "/rustudio/callback";
 pub const SCOPE: &str = "openid profile";
+#[path = "opencloud_snapshot.rs"]
+mod snapshot;
+pub use snapshot::SnapshotTask;
+const SNAPSHOT_SCOPE: &str = "openid profile universe:read legacy-asset:manage";
+fn scopes(projects: bool, snapshot: bool) -> &'static str {
+    if snapshot {
+        SNAPSHOT_SCOPE
+    } else if projects {
+        PROJECT_SCOPE
+    } else {
+        SCOPE
+    }
+}
 pub const PROJECT_SCOPE: &str = "openid profile universe:read";
 const UNIVERSES: &str = "https://apis.roblox.com/cloud/v2/universes";
 
@@ -27,6 +40,7 @@ pub struct Pending {
     verifier: String,
     id: String,
     projects: bool,
+    snapshot: bool,
 }
 #[derive(Deserialize, Clone)]
 pub struct Identity {
@@ -44,6 +58,7 @@ impl Identity {
 pub struct ProjectGrant {
     token: String,
     expires: Instant,
+    snapshot: bool,
 }
 #[derive(Deserialize, Clone)]
 #[serde(rename_all = "camelCase")]
@@ -196,7 +211,13 @@ fn challenge(v: &str) -> String {
 pub fn valid_id(s: &str) -> bool {
     (1..=64).contains(&s.len()) && s.bytes().all(|b| b.is_ascii_digit())
 }
-pub fn begin(id: &str, projects: bool) -> Result<(Pending, String), E> {
+pub fn begin(id: &str, projects: bool, snapshot: bool) -> Result<(Pending, String), E> {
+    if snapshot && !projects {
+        return Err("Select experience access before enabling snapshots");
+    }
+    if log::max_level() >= log::LevelFilter::Debug {
+        return Err("Turn off debug/trace logging before using account access");
+    }
     if !valid_id(id) {
         return Err("Enter the numeric public client ID from Creator Hub");
     }
@@ -211,7 +232,7 @@ pub fn begin(id: &str, projects: bool) -> Result<(Pending, String), E> {
     u.query_pairs_mut().extend_pairs([
         ("client_id", id),
         ("response_type", "code"),
-        ("scope", if projects { PROJECT_SCOPE } else { SCOPE }),
+        ("scope", scopes(projects, snapshot)),
         ("redirect_uri", REDIRECT),
         ("state", &state),
         ("code_challenge", &challenge(&verifier)),
@@ -224,6 +245,7 @@ pub fn begin(id: &str, projects: bool) -> Result<(Pending, String), E> {
             verifier,
             id: id.to_owned(),
             projects,
+            snapshot,
         },
         u.into(),
     ))
@@ -359,7 +381,7 @@ pub fn complete(p: Pending, stop: &AtomicBool) -> Result<Identity, E> {
     if stop.load(Ordering::Acquire) {
         return Err("Sign-in cancelled");
     }
-    let user = exchange(&p.id, &p.verifier, &code, p.projects)?;
+    let user = exchange(&p.id, &p.verifier, &code, p.projects, p.snapshot)?;
     if stop.load(Ordering::Acquire) {
         return Err("Sign-in cancelled");
     }
@@ -374,7 +396,13 @@ fn direct_agent() -> ureq::Agent {
         .build()
         .into()
 }
-fn exchange(id: &str, verifier: &str, code: &str, projects: bool) -> Result<Identity, E> {
+fn exchange(
+    id: &str,
+    verifier: &str,
+    code: &str,
+    projects: bool,
+    snapshot: bool,
+) -> Result<Identity, E> {
     exchange_via(
         &direct_agent(),
         TOKEN,
@@ -383,6 +411,7 @@ fn exchange(id: &str, verifier: &str, code: &str, projects: bool) -> Result<Iden
         verifier,
         code,
         projects,
+        snapshot,
     )
 }
 fn exchange_via(
@@ -393,7 +422,11 @@ fn exchange_via(
     verifier: &str,
     code: &str,
     projects: bool,
+    snapshot: bool,
 ) -> Result<Identity, E> {
+    if log::max_level() >= log::LevelFilter::Debug {
+        return Err("Turn off debug/trace logging before using account access");
+    }
     let data = url::form_urlencoded::Serializer::new(String::new())
         .extend_pairs([
             ("grant_type", "authorization_code"),
@@ -427,7 +460,13 @@ fn exchange_via(
     {
         return Err("Invalid access token");
     }
-    let requested = if projects { PROJECT_SCOPE } else { SCOPE };
+    let requested = scopes(projects, snapshot);
+    let explicitly_granted = snapshot
+        && t.scope.as_ref().is_some_and(|s| {
+            s.split_ascii_whitespace()
+                .any(|k| k == "legacy-asset:manage")
+                && s.split_ascii_whitespace().any(|k| k == "universe:read")
+        });
     let returned = t.scope.as_deref().unwrap_or(requested);
     if !returned
         .split_ascii_whitespace()
@@ -468,6 +507,7 @@ fn exchange_via(
         let ttl = t.expires_in.unwrap_or(900).min(900).saturating_sub(5);
         if ttl > 0 {
             u.grant = Some(std::sync::Arc::new(ProjectGrant {
+                snapshot: explicitly_granted,
                 token: t.access_token,
                 expires: Instant::now() + Duration::from_secs(ttl),
             }));
@@ -476,11 +516,25 @@ fn exchange_via(
     Ok(u)
 }
 #[cfg(test)]
+pub(super) fn test_identity(snapshot: bool) -> Identity {
+    Identity {
+        sub: "fixture".into(),
+        preferred_username: None,
+        name: None,
+        grant: Some(std::sync::Arc::new(ProjectGrant {
+            token: "synthetic-only".into(),
+            expires: Instant::now() + Duration::from_secs(30),
+            snapshot,
+        })),
+    }
+}
+#[cfg(test)]
 mod tests {
     use super::*;
     #[test]
     fn direct_authorize_and_cancelled_callback() {
-        let (p, url) = begin("12345", false).expect("fixed callback port free in isolated test");
+        let (p, url) =
+            begin("12345", false, false).expect("fixed callback port free in isolated test");
         assert_eq!(
             p.listener.local_addr().unwrap().ip().to_string(),
             "127.0.0.1"
@@ -568,7 +622,9 @@ mod tests {
 #[cfg(test)]
 mod wire_tests {
     use super::*;
-    fn server(replies: Vec<(u16, String)>) -> (String, std::thread::JoinHandle<Vec<String>>) {
+    pub(super) fn server(
+        replies: Vec<(u16, String)>,
+    ) -> (String, std::thread::JoinHandle<Vec<String>>) {
         let l = TcpListener::bind("127.0.0.1:0").unwrap();
         let at = l.local_addr().unwrap();
         let h = std::thread::spawn(move || {
@@ -612,6 +668,55 @@ mod wire_tests {
             .into()
     }
     #[test]
+    fn snapshot_scope_is_separate_and_requires_explicit_grant() {
+        assert_eq!(scopes(false, false), "openid profile");
+        assert_eq!(scopes(true, false), "openid profile universe:read");
+        assert_eq!(
+            scopes(true, true),
+            "openid profile universe:read legacy-asset:manage"
+        );
+        for (explicit, available) in [
+            (None, false),
+            (Some(PROJECT_SCOPE), false),
+            (Some(SNAPSHOT_SCOPE), true),
+        ] {
+            let mut t = serde_json::json!({"access_token":"synthetic-only","token_type":"Bearer","expires_in":900});
+            if let Some(s) = explicit {
+                t["scope"] = s.into();
+            }
+            let (origin, wire) = server(vec![
+                (200, t.to_string()),
+                (200, r#"{"sub":"fixture"}"#.into()),
+            ]);
+            let user = exchange_via(
+                &agent(),
+                &format!("{origin}/token"),
+                &format!("{origin}/user"),
+                "123",
+                "v",
+                "code",
+                true,
+                true,
+            )
+            .unwrap();
+            assert_eq!(user.project_grant().unwrap().can_snapshot(), available);
+            assert_eq!(wire.join().unwrap().len(), 2);
+        }
+        let(t,h)=server(vec![(200,serde_json::json!({"access_token":"synthetic-only","token_type":"Bearer","scope":SNAPSHOT_SCOPE}).to_string())]);
+        assert!(exchange_via(
+            &agent(),
+            &format!("{t}/token"),
+            &format!("{t}/user"),
+            "123",
+            "v",
+            "code",
+            true,
+            false
+        )
+        .is_err());
+        assert_eq!(h.join().unwrap().len(), 1);
+    }
+    #[test]
     fn exchange_uses_restricted_headers_and_no_secret() {
         let(t,h)=server(vec![(200,r#"{"access_token":"unit-fixture","token_type":"Bearer","scope":"openid profile","refresh_token":"unused-fixture","id_token":"ignored-fixture"}"#.into()),(200,r#"{"sub":"a-scoped-user","preferred_username":"LocalFixture"}"#.into())]);
         let who = exchange_via(
@@ -621,6 +726,7 @@ mod wire_tests {
             "12345",
             "unit-verifier",
             "mock-code",
+            false,
             false,
         )
         .unwrap();
@@ -663,6 +769,7 @@ mod wire_tests {
             "v",
             "c",
             true,
+            false,
         )
         .unwrap();
         let g = who.project_grant().unwrap();
@@ -693,6 +800,7 @@ mod wire_tests {
     fn in_experience_config_history_is_scoped_and_omits_values() {
         let(t,h)=server(vec![(200,r#"{"revisions":[{"version":7,"time":"2026-12-01T10:00:00Z","changes":{"internal":"must-not-display"}}]}"#.into()),(403,r#"{"error":"private text"}"#.into())]);
         let g = ProjectGrant {
+            snapshot: false,
             token: "unit-fixture".into(),
             expires: Instant::now() + Duration::from_secs(10),
         };
@@ -722,6 +830,7 @@ mod wire_tests {
         ] {
             let (t, h) = server(vec![(status, body.into())]);
             let g = ProjectGrant {
+                snapshot: false,
                 token: "unit-fixture".into(),
                 expires: Instant::now() + Duration::from_secs(10),
             };
@@ -757,6 +866,7 @@ mod wire_tests {
                 "123",
                 "v",
                 "c",
+                false,
                 false,
             )
             .err();

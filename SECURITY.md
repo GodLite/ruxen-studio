@@ -12,7 +12,7 @@ Please provide the affected commit, platform, impact and a minimal synthetic rep
 
 ## Account boundaries
 
-The direct-account preview uses the official Roblox OAuth endpoints with PKCE and an explicit, optional read-only experience scope. It will not request passwords, browser cookies, API keys or a client secret. A user-controlled OAuth app and Roblox consent are separate actions; no live account test is needed for routine contributions. Do not request broader scopes to work around an access denial.
+The direct-account preview uses the official Roblox OAuth endpoints with PKCE and an explicit, optional read-only experience scope. Experimental published-place retrieval requests the separately optional, broader legacy-asset:manage permission; the editor only implements GET for this flow, but the token scope itself is broader. Leave it off for identity/metadata-only use. It will not request passwords, browser cookies, API keys or a client secret. A user-controlled OAuth app and Roblox consent are separate actions; no live account test is needed for routine contributions. Do not request broader scopes to work around an access denial.
 
 ## Development and distribution
 

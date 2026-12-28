@@ -6,6 +6,7 @@ Based on rustudio v0.11.4. This is a source snapshot, not an installed or certif
 
 ### Added
 - Native OAuth 2.0 PKCE profile flow, optional separately consented universe:read metadata and latest config revision.
+- Experimental direct official API GET for a published place, with separate broader consent, exact universe/place checks, bounded local RBXL download and no overwrite. Nine additional focused tests; no live account proof.
 - Restricted Rust local automation CLI with bounded hierarchy/script reads, guarded copy-on-write edits, passive import qualification and trusted multi-client simulation.
 - Separate local test profile, focused account tests, synthetic two-client fixture and guarded portable Windows build instructions.
 - Compatibility register, contribution process and source-only CI.
@@ -16,7 +17,7 @@ Based on rustudio v0.11.4. This is a source snapshot, not an installed or certif
 - Ruxen project identity and public documentation. Existing executable names remain inherited pending the packaging migration.
 
 ### Known limits
-- A live Roblox account has not been used in the verification suite. No shared production OAuth app, cloud publishing, live collaboration or cloud place retrieval.
+- A live Roblox account has not been used in the verification suite. No shared production OAuth app, cloud publishing or live collaboration. Published place retrieval is experimental and tested only with local responses.
 - Linux fixture behavior and isolated Rust tests are not proof of Windows GUI/runtime or general Roblox parity.
 - UI motion, real-place fidelity, Windows distribution and performance optimization are in the roadmap, not claims about this source snapshot.
 

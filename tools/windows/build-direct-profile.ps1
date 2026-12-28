@@ -29,7 +29,7 @@ try {
     if ($LASTEXITCODE -ne 0) { throw 'Native local automation CLI build failed.' }
 } finally { $p.PriorityClass=$priority }
 New-Item -ItemType Directory -Path $dest | Out-Null
-Copy-Item -LiteralPath (Join-Path $env:CARGO_TARGET_DIR 'release\rustudio.exe'),'api-dump.json','LICENSE','docs\OPEN_CLOUD_LOGIN.md','tools\windows\Open-RuStudio-Local.cmd' -Destination $dest
+Copy-Item -LiteralPath (Join-Path $env:CARGO_TARGET_DIR 'release\rustudio.exe'),'api-dump.json','LICENSE','CREDITS.md','NOTICE.md','docs\OPEN_CLOUD_LOGIN.md','docs\OPEN_CLOUD_SNAPSHOTS.md','docs\LOCAL_AUTOMATION.md','tools\windows\Open-RuStudio-Local.cmd' -Destination $dest
 Copy-Item -LiteralPath (Join-Path $env:CARGO_TARGET_DIR 'release\rustudio-local-agent.exe') -Destination $dest
 $testFolder = Join-Path $dest 'offline-test'
 New-Item -ItemType Directory -Path $testFolder | Out-Null

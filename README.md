@@ -20,11 +20,12 @@ We believe a fast editor should also be predictable: meaningful compatibility te
 | Local server + clients | Two distinct client identities exchanged RemoteEvents with the server and reached a verified EndTest on a synthetic fixture in Linux. Independent simulator, not official Roblox clients. |
 | Rust automation CLI | Inspect hierarchy, read scripts, save guarded script edits to a new file, qualify passive imports, run trusted local multiplayer tests. JSON results; no Python required for these operations. |
 | Direct account sign-in | OAuth 2.0 PKCE profile flow with explicit consent and no cookie import or relay. Focused protocol/UI tests with local test endpoints; live account consent not yet verified. |
-| Experience metadata | Optional universe:read grant for official metadata and latest config revision read. No cloud place editing, place download, publish or Team Create provided by this flow. |
+| Experience metadata | Optional universe:read grant for official metadata and latest config revision read. No cloud place editing, publish or Team Create provided by this flow. |
+| Published-place copy (experimental) | Optional broader legacy-asset:manage consent; official API GET for a published .rbxl, new local file only, bounded format screening and SHA-256. Tested with local responses, not a live account. No unpublished drafts. |
 | Rendering and editor panels | Based on upstream egui, wgpu, Luau and physics integration. Visual and performance parity remain active goals. |
 | Desktop distribution | Source and guarded Windows build script, not a verified Ruxen release binary. Web/proxy distribution is disabled for this preview. |
 
-See the [compatibility matrix](docs/COMPATIBILITY.md) for what has actually been exercised and what remains missing. Read the [account security model](docs/OPEN_CLOUD_LOGIN.md) before signing in.
+See the [compatibility matrix](docs/COMPATIBILITY.md) for what has actually been exercised and what remains missing. Read the [account security model](docs/OPEN_CLOUD_LOGIN.md) before signing in. An owner-controlled Roblox OAuth app must be registered and consent granted. [Published-place copies](docs/OPEN_CLOUD_SNAPSHOTS.md) are optional and require a broader permission; leave it off unless needed.
 
 ## Get started
 

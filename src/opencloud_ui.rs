@@ -12,6 +12,13 @@ struct View {
     config_job: Option<mpsc::Receiver<Result<String, &'static str>>>,
     config_status: String,
     want_project: bool,
+    want_snapshot: bool,
+    place_id: String,
+    snapshot_status: String,
+    snapshot_job: Option<(
+        auth::SnapshotTask,
+        mpsc::Receiver<Result<String, &'static str>>,
+    )>,
     universe_id: String,
     project: Option<auth::Project>,
     project_job: Option<mpsc::Receiver<Result<auth::Project, &'static str>>>,
@@ -23,6 +30,9 @@ struct View {
 static VIEW: OnceLock<Mutex<View>> = OnceLock::new();
 pub fn cancel() {
     if let Some(view) = VIEW.get().and_then(|v| v.lock().ok()) {
+        if let Some((task, _)) = &view.snapshot_job {
+            task.cancel();
+        }
         if let Some((stop, _)) = &view.job {
             stop.store(true, Ordering::Release);
         }
@@ -62,6 +72,9 @@ pub fn show(ui: &mut egui::Ui) {
         })
         .lock()
         .unwrap_or_else(|e| e.into_inner());
+    render(ui, &mut v);
+}
+fn render(ui: &mut egui::Ui, v: &mut View) {
     if let Some((_, rx)) = &v.job {
         match rx.try_recv() {
             Ok(r) => {
@@ -116,6 +129,22 @@ pub fn show(ui: &mut egui::Ui) {
             _ => {}
         }
     }
+    if let Some((_, rx)) = &v.snapshot_job {
+        match rx.try_recv() {
+            Ok(result) => {
+                v.snapshot_job = None;
+                v.snapshot_status = result.unwrap_or_else(|e| e.into());
+            }
+            Err(mpsc::TryRecvError::Disconnected) => {
+                v.snapshot_job = None;
+                v.snapshot_status = "Snapshot request stopped".into();
+            }
+            Err(mpsc::TryRecvError::Empty) => {
+                ui.ctx()
+                    .request_repaint_after(std::time::Duration::from_millis(150));
+            }
+        }
+    }
     ui.heading("Roblox account");
     ui.label("Direct Roblox sign-in • Open Cloud");
     if let Some(who) = &v.user {
@@ -139,6 +168,7 @@ pub fn show(ui: &mut egui::Ui) {
             if ui
                 .add_enabled(
                     g.active()
+                        && v.snapshot_job.is_none()
                         && v.config_job.is_none()
                         && v.project_job.is_none()
                         && auth::resource_id(&v.universe_id),
@@ -151,6 +181,8 @@ pub fn show(ui: &mut egui::Ui) {
                 v.project = None;
                 v.note.clear();
                 v.config_status.clear();
+                v.place_id.clear();
+                v.snapshot_status.clear();
                 let request = g.clone();
                 std::thread::spawn(move || {
                     let _ = tx.send(request.universe(&id));
@@ -175,6 +207,51 @@ pub fn show(ui: &mut egui::Ui) {
                     ui.label(format!("Updated: {value}"));
                 }
                 let confirmed = p.path.strip_prefix("universes/").unwrap_or("").to_string();
+                if g.can_snapshot() {
+                    ui.separator();
+                    ui.strong("Published place snapshot");
+                    ui.small("Saves a new local .rbxl file. Does not open scripts, download Team Create drafts, or publish.");
+                    ui.add(
+                        egui::TextEdit::singleline(&mut v.place_id)
+                            .hint_text("Place ID in this experience")
+                            .char_limit(20),
+                    );
+                    if ui
+                        .add_enabled(
+                            confirmed == v.universe_id
+                                && v.snapshot_job.is_none()
+                                && v.project_job.is_none()
+                                && auth::resource_id(&v.place_id),
+                            egui::Button::new("Choose folder and download a copy"),
+                        )
+                        .clicked()
+                    {
+                        if let Some(dir) = crate::choose_snapshot_folder() {
+                            let g = g.clone();
+                            let u = confirmed.clone();
+                            let p = v.place_id.clone();
+                            let task = auth::SnapshotTask::default();
+                            let worker = task.clone();
+                            let (tx, rx) = mpsc::channel();
+                            std::thread::spawn(move || {
+                                let _ = tx.send(g.save_snapshot(&u, &p, &dir, &worker));
+                            });
+                            v.snapshot_job = Some((task, rx));
+                            v.snapshot_status.clear();
+                        }
+                    }
+                    if let Some((task, _)) = &v.snapshot_job {
+                        ui.spinner();
+                        if ui.button("Cancel download").clicked() {
+                            task.cancel();
+                        }
+                    }
+                    if !v.snapshot_status.is_empty() {
+                        ui.small(&v.snapshot_status);
+                    }
+                } else {
+                    ui.small("No active snapshot grant. Published-place copies require separate asset permission.");
+                }
                 if ui
                     .add_enabled(
                         g.active() && v.config_job.is_none(),
@@ -202,6 +279,13 @@ pub fn show(ui: &mut egui::Ui) {
             ui.small("Profile-only grant. Sign in with read-only experience access to load project details.");
         }
         if ui.button("Sign out of this editor").clicked() {
+            if let Some((task, _)) = v.snapshot_job.take() {
+                task.cancel();
+            }
+            v.snapshot_status.clear();
+            v.place_id.clear();
+            v.want_project = false;
+            v.want_snapshot = false;
             v.user = None;
             v.project_job = None;
             v.project = None;
@@ -228,9 +312,19 @@ pub fn show(ui: &mut egui::Ui) {
         );
         ui.checkbox(&mut v.want_project, "Read experience details (optional)");
         if v.want_project {
-            ui.small(
-                "Adds universe:read for experience details and config revision history. Choose permitted experiences on Roblox. No write permission.",
+            ui.checkbox(
+                &mut v.want_snapshot,
+                "Also allow published-place snapshots (optional)",
             );
+            if v.want_snapshot {
+                ui.small("Adds Roblox's broader legacy-asset:manage permission. This editor uses it only to GET a place belonging to the selected experience. Leave off for metadata only.");
+            }
+            ui.small(
+                "Adds universe:read for experience details and config revision history. Choose permitted experiences on Roblox. No publish operation.",
+            );
+        }
+        if !v.want_project {
+            v.want_snapshot = false;
         }
         if ui
             .add_enabled(
@@ -239,7 +333,7 @@ pub fn show(ui: &mut egui::Ui) {
             )
             .clicked()
         {
-            match auth::begin(&v.id, v.want_project) {
+            match auth::begin(&v.id, v.want_project, v.want_project && v.want_snapshot) {
                 Err(e) => v.note = e.into(),
                 Ok((p, url)) => {
                     let stop = Arc::new(AtomicBool::new(false));
@@ -263,12 +357,58 @@ pub fn show(ui: &mut egui::Ui) {
         ui.label(&v.note);
     }
     ui.separator();
-    ui.small("Local files and Play work without signing in. Project details are read-only. This is not a place download, Team Create session, or cloud save.");
+    ui.small("Local files and Play work without signing in. Snapshots are optional published copies, not Team Create sessions or cloud saves.");
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn snapshot_controls_follow_separate_grant_in_the_real_account_pane() {
+        fn paint(view: &mut View) -> String {
+            let ctx = egui::Context::default();
+            let out = ctx.run_ui(Default::default(), |ui| render(ui, view));
+            fn text(s: &egui::Shape, b: &mut String) {
+                match s {
+                    egui::Shape::Text(t) => {
+                        b.push_str(t.galley.text());
+                        b.push('\n')
+                    }
+                    egui::Shape::Vec(v) => {
+                        for s in v {
+                            text(s, b)
+                        }
+                    }
+                    _ => {}
+                }
+            }
+            let mut labels = String::new();
+            for shape in &out.shapes {
+                text(&shape.shape, &mut labels);
+            }
+            out.drop_without_applying_deltas();
+            labels
+        }
+        let mut v = View::default();
+        assert!(!paint(&mut v).contains("legacy-asset:manage"));
+        v.want_project = true;
+        v.want_snapshot = true;
+        assert!(paint(&mut v).contains("legacy-asset:manage"));
+        v.universe_id = "12".into();
+        v.place_id = "34".into();
+        v.project = Some(auth::Project {
+            path: "universes/12".into(),
+            display_name: Some("Fixture".into()),
+            update_time: None,
+            group: None,
+            user: None,
+            visibility: None,
+        });
+        v.user = Some(auth::test_identity(false));
+        assert!(!paint(&mut v).contains("Choose folder and download a copy"));
+        v.user = Some(auth::test_identity(true));
+        assert!(paint(&mut v).contains("Choose folder and download a copy"));
+    }
     #[test]
     fn welcome_and_account_pane_render_without_any_credential_prompt() {
         let ctx = egui::Context::default();

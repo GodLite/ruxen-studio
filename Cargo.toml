@@ -62,6 +62,7 @@ mlua = { version = "0.12", features = ["luau"] }
 rodio = { version = "0.23", default-features = false, features = ["playback", "vorbis", "mp3", "wav", "flac"] }
 notify = "8"
 # services domain: HttpService (real HTTP), EncodingService (zstd, hashes)
+tempfile = "=3.27.0"
 ureq = "3"
 url = "=2.5.8"
 base64 = "=0.22.1"

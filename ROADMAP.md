@@ -6,7 +6,7 @@ The order reflects risk and creator value. These are goals, not promised dates o
 - [ ] Build the complete native editor on Windows x64 MSVC; test startup, account-skipped path, open/save/reopen, error reporting, clean exit and separate local test runtime.
 - [ ] Prove copy fidelity for representative, rights-cleared public fixtures. Save as a new version, compare object identities/properties/scripts, reopen and run focused behavioral tests.
 - [ ] Publish a reproducible native build plus checksum, source commit, changelog, dependency/license notices and rollback instructions after runtime checks.
-- [ ] Validate official OAuth consent in an owner-controlled test app, without shared client secrets. Test denied/expired grants and account sign-out.
+- [ ] Validate official OAuth consent in an owner-controlled test app, without shared client secrets. Test denied/expired grants and account sign-out; separately verify one authorized published-place snapshot transfer.
 - [ ] Establish a reproducible Linux and Windows performance harness; compare p50/p95/p99 frame times, working set and idle repaint against the same source fixture. Investigate headless lightgrid blocking (see [compatibility](docs/COMPATIBILITY.md)) before changing behavior.
 
 ## P1 — Grow a cohesive editor
