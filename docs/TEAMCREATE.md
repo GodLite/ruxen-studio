@@ -1,3 +1,5 @@
+> **Upstream reference only.** The legacy account, Team Create and web/relay procedures below describe the original Rustudio project. They are not supported by this Ruxen source preview. Use [the direct account guide](OPEN_CLOUD_LOGIN.md) and [the compatibility register](COMPATIBILITY.md); do not import browser cookies or enable an unreviewed proxy.
+
 # Team Create
 
 Rustudio includes a Team Create client (`crates/rustudio-net`) for opening and collaborating on live Roblox cloud places with a signed-in Roblox account.

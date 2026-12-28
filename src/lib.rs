@@ -17,6 +17,9 @@
 //!
 //! `src/main.rs` is the GUI entry point and calls [`run`].
 
+#[cfg(target_arch = "wasm32")]
+compile_error!("This direct-account fork is native only; the upstream web relay is not supported.");
+
 pub mod addons;
 pub mod android_bridge;
 pub mod anim_editor;
@@ -33,6 +36,10 @@ pub mod ui_pointer;
 #[cfg(not(target_arch = "wasm32"))]
 pub mod update;
 pub mod account_ui;
+#[cfg(not(target_arch = "wasm32"))]
+mod opencloud_auth;
+#[cfg(not(target_arch = "wasm32"))]
+mod opencloud_ui;
 pub mod char_builder;
 pub mod ribbon_quick;
 #[cfg(target_os = "macos")]

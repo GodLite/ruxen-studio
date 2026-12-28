@@ -497,6 +497,8 @@ impl Editor {
     // Shared by desktop and web, including direct publish, destination changes
     // and overwrite retries. Never rely only on the initial menu action.
     pub(crate) fn check_cloud_submission(&self, vt: VersionType) -> Result<(), String> {
+        #[cfg(not(target_arch = "wasm32"))]
+        { let _=vt; return Err("Cloud save and publish are disabled in this direct-profile build. Use File > Save As for a local copy.".into()); }
         if self.game.doc.kind != DocKind::Place {
             return Err("Open a place (.rbxl) to save or publish to Roblox".into());
         }
@@ -627,7 +629,7 @@ impl Editor {
                             self.game.account.heads(ctx);
                             self.account_contents(ui);
                         } else {
-                            ui.label("Sign in to choose a destination on Roblox.");
+                            ui.label("Cloud publishing is not available in this direct-profile build. Use File > Save As for a local copy.");
                             if ui.button("Sign in").clicked() {
                                 action = Some(Action::SignIn);
                             }

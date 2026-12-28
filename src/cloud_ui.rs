@@ -916,7 +916,7 @@ impl CloudUi {
     }
 
     fn signed_out() -> String {
-        "signed out: sign in to list experiences (Recent places cached on this computer still open)".into()
+        "Roblox profile sign-in does not grant cloud access. Open a local document or a previously cached copy.".into()
     }
 
     /// Drops the lists of the previous account (account switch).
@@ -1192,7 +1192,7 @@ impl CloudUi {
         self.spawn(self.factory(client), move |api, tx| {
             let outcome = std::panic::catch_unwind(std::panic::AssertUnwindSafe(move || {
                 let result = (|| {
-                let mut api = api.ok_or_else(|| "Sign in to save or publish places to Roblox".to_owned())?;
+                let mut api = api.ok_or_else(|| "Cloud save and publish are not available in this direct-profile build".to_owned())?;
                 api.session = api.session.with_timeout(std::time::Duration::from_secs(20));
                 rustudio_core::local_assets::validate_snapshot(&snapshot)?;
                 for warning in rustudio_core::local_assets::publish_warnings(&snapshot) {

@@ -1,3 +1,5 @@
+> **Upstream reference only.** The legacy account, Team Create and web/relay procedures below describe the original Rustudio project. They are not supported by this Ruxen source preview. Use [the direct account guide](OPEN_CLOUD_LOGIN.md) and [the compatibility register](COMPATIBILITY.md); do not import browser cookies or enable an unreviewed proxy.
+
 # Rustudio Web
 
 Rustudio compiles to `wasm32-unknown-unknown` (WebGPU / WebGL2) and runs in desktop and mobile browsers, including iOS Safari and Android Chrome.

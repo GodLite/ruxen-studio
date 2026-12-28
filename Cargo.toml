@@ -63,6 +63,9 @@ rodio = { version = "0.23", default-features = false, features = ["playback", "v
 notify = "8"
 # services domain: HttpService (real HTTP), EncodingService (zstd, hashes)
 ureq = "3"
+url = "=2.5.8"
+base64 = "=0.22.1"
+getrandom = "=0.3.4"
 dirs = "6"
 
 [target.'cfg(not(any(target_arch = "wasm32", target_os = "ios", target_os = "android")))'.dependencies]

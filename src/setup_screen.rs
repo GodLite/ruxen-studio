@@ -1,7 +1,7 @@
 //! Animated 3-step First-Run Setup Wizard:
 //!   Step 1: App Theme (6 live-previewed palettes)
 //!   Step 2: Interface Layout (Mobile Touch vs Desktop Studio + Graphics + Haptics)
-//!   Step 3: Sign in to Roblox (Quick Browser Login / Cookie / Skip)
+//!   Step 3: Sign in to Roblox (optional direct Roblox profile / Skip)
 //!
 //! Transitions between steps with a smooth horizontal slide + opacity ease and
 //! an animated segmented progress indicator.
@@ -24,7 +24,6 @@ struct WizardAnim {
     trans_started: Instant,
     intro_started: Instant,
     progress_anim: f32,
-    show_cookie: bool,
     last_frame: Instant,
 }
 
@@ -37,7 +36,6 @@ impl Default for WizardAnim {
             trans_started: now,
             intro_started: now,
             progress_anim: 0.0,
-            show_cookie: false,
             last_frame: now,
         }
     }
@@ -158,17 +156,6 @@ impl Editor {
             animating = true;
         }
 
-        // Keep account session / avatar heads ticking on Step 3.
-        if anim.step == 2 {
-            self.game.account.heads(&ctx);
-            if self.game.account.take_changed() {
-                self.cloud.forget_lists();
-                self.start.forget_lists();
-            }
-            if self.game.account.busy() || self.game.account.quick.is_some() {
-                ctx.request_repaint_after(std::time::Duration::from_millis(250));
-            }
-        }
 
         let screen = ctx.content_rect();
         let touch = rustudio_core::rustudio_settings::touch_device()
@@ -302,7 +289,6 @@ impl Editor {
                                                         ui,
                                                         inner_w,
                                                         touch,
-                                                        &mut anim.show_cookie,
                                                     ),
                                                 }
                                             },
@@ -313,7 +299,7 @@ impl Editor {
                                         ui.add_space(6.0);
 
                                         // Anchored footer navigation bar
-                                        let signed_in = self.game.account.signed_in();
+                                        let signed_in = { #[cfg(target_arch="wasm32")] { self.game.account.signed_in() } #[cfg(not(target_arch="wasm32"))] { crate::opencloud_ui::has_profile() } };
                                         ui.horizontal(|ui| {
                                             ui.spacing_mut().item_spacing.x = 10.0;
                                             let gap = 10.0;
@@ -514,263 +500,15 @@ impl Editor {
         }
     }
 
-    /// Step 3: Integrated Roblox Sign-In (Quick Browser Login or Cookie).
+    /// Step 3: Optional direct Roblox profile sign-in.
     fn setup_step_account(
         &mut self,
         ui: &mut egui::Ui,
         inner_w: f32,
         touch: bool,
-        show_cookie: &mut bool,
     ) {
-        let signed = self.game.account.signed_in();
-        let accounts = self.game.account.accounts();
-        let me = self
-            .game
-            .account
-            .active_id()
-            .and_then(|id| accounts.iter().find(|x| x.id == id).cloned());
-
-        if signed {
-            step_hero(
-                ui,
-                inner_w,
-                HeroIcon::Glyph("circle-check"),
-                "You're signed in!",
-                "Your Roblox places, plugins, and publishing are ready.",
-            );
-            ui.add_space(6.0);
-            egui::Frame::new()
-                .fill(theme::panel_alt())
-                .stroke(Stroke::new(1.5, theme::success().gamma_multiply(0.65)))
-                .corner_radius(CornerRadius::same(12))
-                .inner_margin(egui::Margin::same(14))
-                .show(ui, |ui| {
-                    ui.set_width(inner_w - 28.0);
-                    ui.horizontal(|ui| {
-                        if let Some(m) = &me {
-                            self.game.account.head_widget(ui, m.id, &m.name, 52.0);
-                            ui.add_space(10.0);
-                            ui.vertical(|ui| {
-                                ui.add_space(4.0);
-                                let display = if m.display_name.is_empty() { &m.name } else { &m.display_name };
-                                ui.label(RichText::new(display).size(16.0).strong().color(theme::text()));
-                                ui.label(RichText::new(format!("@{}", m.name)).size(12.5).color(theme::text_dim()));
-                            });
-                        }
-                    });
-                });
-            return;
-        }
-
-        step_hero(
-            ui,
-            inner_w,
-            HeroIcon::Glyph("user"),
-            "Sign in to Roblox",
-            "Open your cloud places, publish models, and join Team Create.",
-        );
-        ui.add_space(2.0);
-
-        // Quick perk chips
-        ui.horizontal_wrapped(|ui| {
-            ui.spacing_mut().item_spacing = Vec2::new(6.0, 6.0);
-            for (icon, label) in [
-                ("cloud", "Cloud Places"),
-                ("upload", "Publish Models"),
-                ("users", "Team Create"),
-            ] {
-                egui::Frame::new()
-                    .fill(theme::panel_alt())
-                    .stroke(Stroke::new(1.0, theme::divider()))
-                    .corner_radius(CornerRadius::same(20))
-                    .inner_margin(egui::Margin::symmetric(10, 5))
-                    .show(ui, |ui| {
-                        ui.horizontal(|ui| {
-                            ui.spacing_mut().item_spacing.x = 5.0;
-                            let (ir, _) = ui.allocate_exact_size(Vec2::splat(13.0), Sense::hover());
-                            rustudio_engine::ti::paint(ui.painter(), ir, icon, theme::accent());
-                            ui.label(RichText::new(label).size(11.5).color(theme::text_dim()));
-                        });
-                    });
-            }
-        });
-
-        ui.add_space(4.0);
-
-        let a = &mut self.game.account;
-        if let Some(q) = &mut a.quick {
-            let code = q.code.lock().unwrap().clone();
-            let note = q.note.lock().unwrap().clone();
-            let mut cancel_quick = false;
-            egui::Frame::new()
-                .fill(theme::panel_alt())
-                .stroke(Stroke::new(1.5, theme::accent().gamma_multiply(0.65)))
-                .corner_radius(CornerRadius::same(12))
-                .inner_margin(egui::Margin::same(14))
-                .show(ui, |ui| {
-                    ui.set_width(inner_w - 28.0);
-                    ui.vertical_centered(|ui| {
-                        match &code {
-                            Some(c) => {
-                                ui.label(
-                                    RichText::new("Enter this code on roblox.com")
-                                        .size(12.0)
-                                        .color(theme::text_dim()),
-                                );
-                                ui.add_space(4.0);
-                                ui.label(
-                                    RichText::new(c)
-                                        .size(28.0)
-                                        .monospace()
-                                        .strong()
-                                        .color(theme::text()),
-                                );
-                                ui.add_space(8.0);
-                                let btn_w = ((inner_w - 40.0) * 0.5).max(108.0);
-                                ui.horizontal(|ui| {
-                                    if ui
-                                        .add(
-                                            egui::Button::new(RichText::new("Copy Code").size(12.5).color(theme::text()))
-                                                .fill(theme::panel())
-                                                .stroke(Stroke::new(1.0, theme::divider()))
-                                                .corner_radius(CornerRadius::same(8))
-                                                .min_size(Vec2::new(btn_w, 34.0)),
-                                        )
-                                        .clicked()
-                                    {
-                                        android_bridge::haptic(HapticKind::Tick);
-                                        android_bridge::clipboard_set(c);
-                                        ui.ctx().copy_text(c.clone());
-                                    }
-                                    if ui
-                                        .add(
-                                            egui::Button::new(RichText::new("Open Roblox ↗").size(12.5).strong().color(Color32::WHITE))
-                                                .fill(theme::accent())
-                                                .corner_radius(CornerRadius::same(8))
-                                                .min_size(Vec2::new(btn_w, 34.0)),
-                                        )
-                                        .clicked()
-                                    {
-                                        android_bridge::haptic(HapticKind::Click);
-                                        android_bridge::clipboard_set(c);
-                                        ui.ctx().copy_text(c.clone());
-                                        if cfg!(any(target_os = "android", target_os = "ios")) || cfg!(target_arch = "wasm32") {
-                                            android_bridge::open_url(rustudio_account::quick_login::CONFIRM_URL);
-                                        } else {
-                                            ui.ctx().open_url(egui::OpenUrl::new_tab(rustudio_account::quick_login::CONFIRM_URL));
-                                        }
-                                    }
-                                });
-                            }
-                            None => {
-                                ui.add_space(6.0);
-                                ui.add(egui::Spinner::new().size(18.0).color(theme::accent()));
-                                ui.add_space(4.0);
-                            }
-                        }
-                        ui.add_space(6.0);
-                        ui.label(RichText::new(note).size(11.5).color(theme::text_dim()));
-                        ui.add_space(4.0);
-                        if ui
-                            .add(egui::Button::new(RichText::new("Cancel").size(11.5).color(theme::text_dim())).fill(Color32::TRANSPARENT))
-                            .clicked()
-                        {
-                            cancel_quick = true;
-                        }
-                    });
-                });
-            if let Some(c) = &code {
-                if !q.opened {
-                    q.opened = true;
-                    if touch || cfg!(target_arch = "wasm32") {
-                        android_bridge::clipboard_set(c);
-                    } else {
-                        ui.ctx().open_url(egui::OpenUrl::new_tab(rustudio_account::quick_login::CONFIRM_URL));
-                    }
-                }
-            }
-            if cancel_quick {
-                q.cancel();
-                a.quick = None;
-            }
-        } else {
-            if wizard_button(
-                ui,
-                inner_w,
-                44.0,
-                "Sign in with Browser",
-                Some("world"),
-                None,
-                true,
-                !a.busy(),
-            ) {
-                android_bridge::haptic(HapticKind::Click);
-                a.browser_sign_in();
-            }
-            ui.vertical_centered(|ui| {
-                ui.add_space(2.0);
-                ui.label(
-                    RichText::new("Quick 6-digit code in your browser — no password typed in Rustudio.")
-                        .size(11.5)
-                        .color(theme::text_dim()),
-                );
-                ui.add_space(6.0);
-                let toggle_txt = if *show_cookie {
-                    "Hide cookie sign-in"
-                } else {
-                    "Or sign in with .ROBLOSECURITY cookie…"
-                };
-                if ui
-                    .add(egui::Button::new(RichText::new(toggle_txt).size(12.0).color(theme::accent())).frame(false))
-                    .clicked()
-                {
-                    *show_cookie = !*show_cookie;
-                }
-            });
-            if *show_cookie {
-                egui::Frame::new()
-                    .fill(theme::panel_alt())
-                    .stroke(Stroke::new(1.0, theme::divider()))
-                    .corner_radius(CornerRadius::same(10))
-                    .inner_margin(egui::Margin::same(10))
-                    .show(ui, |ui| {
-                        ui.set_width(inner_w - 20.0);
-                        ui.horizontal(|ui| {
-                            let paste_w = if touch { 54.0 } else { 0.0 };
-                            let field_w = (ui.available_width() - paste_w - 76.0).max(110.0);
-                            ui.add(
-                                egui::TextEdit::singleline(&mut a.cookie_input)
-                                    .password(true)
-                                    .hint_text("Paste .ROBLOSECURITY")
-                                    .desired_width(field_w),
-                            );
-                            if touch && ui.add_sized([50.0, 28.0], egui::Button::new("Paste")).clicked() {
-                                if let Some(clip) = android_bridge::clipboard_get() {
-                                    if !clip.trim().is_empty() {
-                                        a.cookie_input = clip.trim().to_string();
-                                    }
-                                }
-                            }
-                            let ready = !a.busy() && !a.cookie_input.trim().is_empty();
-                            if ui
-                                .add_enabled(
-                                    ready,
-                                    egui::Button::new(RichText::new("Sign in").color(Color32::WHITE))
-                                        .fill(theme::accent())
-                                        .min_size(Vec2::new(66.0, 28.0)),
-                                )
-                                .clicked()
-                            {
-                                a.add_account();
-                            }
-                        });
-                        if let Some(err) = &a.add_error {
-                            ui.add_space(4.0);
-                            ui.label(RichText::new(err).size(11.5).color(theme::error()));
-                        }
-                    });
-            }
-        }
+        #[cfg(not(target_arch = "wasm32"))]
+        crate::opencloud_ui::show(ui);
     }
 }
 

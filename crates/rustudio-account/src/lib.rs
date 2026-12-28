@@ -1,13 +1,5 @@
-//! Roblox account layer for rustudio (docs/AUTH.md).
-//!
-//! One sign-in: the `.ROBLOSECURITY` session cookie, from the login keyring
-//! (or imported from `~/.config/rustudio/roblox-cookie`). Signed in means
-//! `users.roblox.com/v1/users/authenticated` accepted it. Over the session:
-//! the profile, the avatar description, the account's experiences, asset
-//! and place downloads, and state-changing calls with the X-CSRF-TOKEN
-//! dance. Public assets also download anonymously ([`public_asset`]).
-//!
-//! Place saves and publishes also use the signed-in session.
+//! Native direct OAuth fork: the original cookie-backed session constructors are disabled.
+//! The editor owns a separate public profile result. No cloud place session exists.
 
 pub mod config;
 mod delivery;
@@ -114,3 +106,19 @@ impl_from!(ureq::Error);
 impl_from!(keyring::Error);
 
 pub type Result<T> = std::result::Result<T, Error>;
+
+
+#[cfg(all(test, not(target_arch = "wasm32")))]
+mod direct_oauth_guards {
+    use super::*;
+    #[test]
+    fn legacy_entrypoints_return_without_credentials() {
+        assert!(Cookie::new("not-a-real-credential").is_none());
+        assert!(session::keyring_cookie().is_none());
+        assert!(session::account_cookie(42).is_none());
+        for allow_file in [true,false] { assert!(session::load_cookie(allow_file).unwrap().is_none()); }
+        assert!(Client::open(AccountConfig::default()).is_err());
+        assert!(Client::sign_in_with(AccountConfig::default(),"not-a-real-credential").is_err());
+        assert!(Client::cached_profile().is_none());
+    }
+}

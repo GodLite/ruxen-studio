@@ -1,0 +1,19 @@
+[workspace]
+[package]
+name = "rustudio-direct-oauth-qa"
+version = "0.1.0"
+edition = "2021"
+publish = false
+[dependencies]
+getrandom = "=0.3.4"
+base64 = "=0.22.1"
+url = "=2.5.8"
+serde = {version="=1.0.229",features=["derive"]}
+serde_json = "1"
+sha2 = "=0.10.9"
+ureq = {version="=3.5.0",features=["json"]}
+rustls = {version="=0.23.46",default-features=false}
+egui = {path="../../vendor/egui", default-features=false, features=["default_fonts"]}
+[patch.crates-io]
+epaint={path="../../vendor/epaint"}
+rustls={path="../../vendor/rustls"}

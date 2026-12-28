@@ -1270,6 +1270,9 @@ impl Editor {
                     rustudio_engine::ti::paint(ui.painter(), r.shrink(5.0), "user", theme::text());
                 }
                 self.ui_rects.insert("account", r);
+                #[cfg(not(target_arch = "wasm32"))]
+                let resp = resp.on_hover_text(crate::opencloud_ui::status_text());
+                #[cfg(target_arch = "wasm32")]
                 let resp = resp.on_hover_text(self.game.account.status_short());
                 if resp.clicked() {
                     self.game.account.open = !self.game.account.open;

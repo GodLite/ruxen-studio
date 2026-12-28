@@ -1,0 +1,62 @@
+<?xml version='1.0' encoding='utf-8'?>
+<roblox version="4">
+  <Item class="Workspace">
+    <Properties>
+      <string name="Name">Workspace</string>
+    </Properties>
+  </Item>
+  <Item class="ReplicatedStorage">
+    <Properties>
+      <string name="Name">ReplicatedStorage</string>
+    </Properties>
+    <Item class="RemoteEvent">
+      <Properties>
+        <string name="Name">LocalWitness</string>
+      </Properties>
+    </Item>
+  </Item>
+  <Item class="ServerScriptService">
+    <Properties>
+      <string name="Name">ServerScriptService</string>
+    </Properties>
+    <Item class="Script">
+      <Properties>
+        <string name="Name">ServerWitness</string>
+        <ProtectedString name="Source">local players = game:GetService("Players")
+local remote = game:GetService("ReplicatedStorage"):WaitForChild("LocalWitness")
+local seen, n = {}, 0
+remote.OnServerEvent:Connect(function(player, localSeen)
+ if type(localSeen) ~= "number" or localSeen ~= player.UserId or seen[player] then return end
+ seen[player] = true
+ n = n + 1
+ print("LOCAL_WITNESS_SERVER", player.Name, player.UserId, n)
+ if n == 2 and #players:GetPlayers() == 2 then
+  game:GetService("StudioTestService"):EndTest("RUSTUDIO_TWO_DISTINCT_CLIENTS_OK")
+ end
+end)</ProtectedString>
+      </Properties>
+    </Item>
+  </Item>
+  <Item class="StarterPlayer">
+    <Properties>
+      <string name="Name">StarterPlayer</string>
+    </Properties>
+    <Item class="StarterPlayerScripts">
+      <Properties>
+        <string name="Name">StarterPlayerScripts</string>
+      </Properties>
+      <Item class="LocalScript">
+        <Properties>
+          <string name="Name">ClientWitness</string>
+          <ProtectedString name="Source">local p = game:GetService("Players").LocalPlayer
+local remote = game:GetService("ReplicatedStorage"):WaitForChild("LocalWitness")
+print("LOCAL_WITNESS_CLIENT", p.Name, p.UserId)
+for i = 1, 15 do
+ task.wait(0.3)
+ remote:FireServer(p.UserId)
+end</ProtectedString>
+        </Properties>
+      </Item>
+    </Item>
+  </Item>
+</roblox>

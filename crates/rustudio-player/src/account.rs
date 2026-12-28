@@ -533,6 +533,12 @@ impl Account {
         self.check_session();
     }
 
+    #[cfg(not(target_arch = "wasm32"))]
+    fn check_session(&mut self) {
+        self.state = SessionState::SignedOut("Local editing; Roblox identity is separate".into());
+    }
+
+    #[cfg(target_arch = "wasm32")]
     fn check_session(&mut self) {
         self.state = SessionState::Checking(None);
         #[cfg(not(target_arch = "wasm32"))]
@@ -591,6 +597,12 @@ impl Account {
     }
 
     /// Accounts signed in on this computer before, most recent first.
+    #[cfg(not(target_arch = "wasm32"))]
+    pub fn accounts(&mut self) -> Vec<SavedAccount> {
+        Vec::new()
+    }
+
+    #[cfg(target_arch = "wasm32")]
     pub fn accounts(&mut self) -> Vec<SavedAccount> {
         self.config().accounts.clone()
     }
@@ -606,6 +618,12 @@ impl Account {
     }
 
     /// Makes a saved account the active session.
+    #[cfg(not(target_arch = "wasm32"))]
+    pub fn switch_to(&mut self, _id: u64) {
+        self.open = true;
+    }
+
+    #[cfg(target_arch = "wasm32")]
     pub fn switch_to(&mut self, id: u64) {
         if self.busy() || (self.user == Some(id) && self.signed_in()) {
             return;
@@ -641,6 +659,12 @@ impl Account {
     }
 
     /// Signs in with the pasted session value (Add account).
+    #[cfg(not(target_arch = "wasm32"))]
+    pub fn add_account(&mut self) {
+        self.cookie_input.clear(); self.open = true;
+    }
+
+    #[cfg(target_arch = "wasm32")]
     pub fn add_account(&mut self) {
         let raw = std::mem::take(&mut self.cookie_input);
         if raw.trim().is_empty() {
@@ -672,6 +696,12 @@ impl Account {
     }
 
     /// Forgets a saved account that isn't the active one.
+    #[cfg(not(target_arch = "wasm32"))]
+    pub fn remove_account(&mut self, _id: u64) {
+
+    }
+
+    #[cfg(target_arch = "wasm32")]
     pub fn remove_account(&mut self, id: u64) {
         self.config().accounts.retain(|a| a.id != id);
         let _ = self.config().save();
@@ -683,6 +713,12 @@ impl Account {
     }
 
     /// Sign in after a sign-out: the import file may be read again.
+    #[cfg(not(target_arch = "wasm32"))]
+    pub fn sign_in(&mut self) {
+        self.open = true;
+    }
+
+    #[cfg(target_arch = "wasm32")]
     pub fn sign_in(&mut self) {
         self.config().signed_out = false;
         let _ = self.config().save();
@@ -692,6 +728,12 @@ impl Account {
     /// Sign in with the default browser (Roblox's Quick Sign-in): shows a
     /// code, sends the browser to Roblox's confirm page, and once the person
     /// confirms there, the session it yields is added like a pasted one.
+    #[cfg(not(target_arch = "wasm32"))]
+    pub fn browser_sign_in(&mut self) {
+        self.open = true;
+    }
+
+    #[cfg(target_arch = "wasm32")]
     pub fn browser_sign_in(&mut self) {
         use rustudio_account::quick_login::{QuickLogin, QuickStatus};
         self.add_error = None;
@@ -781,6 +823,12 @@ impl Account {
 
     /// Signs the active account out and forgets it on this computer; other
     /// saved accounts stay for switching.
+    #[cfg(not(target_arch = "wasm32"))]
+    pub fn sign_out(&mut self) {
+        self.drop_session();
+    }
+
+    #[cfg(target_arch = "wasm32")]
     pub fn sign_out(&mut self) {
         let id = self.user;
         if let Some(id) = id {

@@ -408,6 +408,10 @@ impl Mcp {
             return;
         }
         self.started = true;
+        #[cfg(not(target_arch="wasm32"))]
+        if std::env::var_os("RUSTUDIO_LOCAL_AGENT_ONLY").as_deref()==Some(std::ffi::OsStr::new("1")) {
+            self.settings.enabled=false;self.env_port=None;return;
+        }
         #[cfg(not(target_arch = "wasm32"))]
         {
             let file = if keep || std::env::var_os("RUSTUDIO_MCP_SETTINGS").is_some() { settings::path() } else { None };
@@ -474,6 +478,8 @@ impl Mcp {
     }
 
     pub fn wanted(&self) -> bool {
+        #[cfg(not(target_arch="wasm32"))]
+        if std::env::var_os("RUSTUDIO_LOCAL_AGENT_ONLY").as_deref()==Some(std::ffi::OsStr::new("1")) { return false; }
         self.settings.enabled || self.env_port.is_some()
     }
 

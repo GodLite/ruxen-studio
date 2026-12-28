@@ -429,10 +429,7 @@ pub enum SignedOut {
 impl SignedOut {
     pub fn describe(&self) -> String {
         match self {
-            SignedOut::NoCookie => format!(
-                "signed out (no session: put the .ROBLOSECURITY value in {} with mode 600)",
-                session::cookie_file().display()
-            ),
+            SignedOut::NoCookie => "Local editing only; open the account menu for Roblox profile sign-in.".to_owned(),
             SignedOut::Rejected(why) => why.clone(),
         }
     }
@@ -451,12 +448,7 @@ impl Client {
     /// users.roblox.com/v1/users/authenticated. The profile and the avatar
     /// description are cached for display, keyed to the cookie.
     pub fn open(config: AccountConfig) -> std::result::Result<Client, SignedOut> {
-        let loaded = session::load_cookie(!config.signed_out)
-            .map_err(|e| SignedOut::Rejected(format!("{} ({e})", session::SIGNED_OUT)))?;
-        let Some((cookie, source)) = loaded else {
-            return Err(SignedOut::NoCookie);
-        };
-        Self::open_with(config, cookie, source)
+        let _=config; Err(SignedOut::Rejected("Use Roblox OAuth in the editor".into()))
     }
 
     /// Validates a given cookie (tests use a made-up one).
@@ -510,7 +502,7 @@ impl Client {
     /// The display cache of the cookie the keyring holds now, if it is the
     /// cached one (shown while the session is being checked).
     pub fn cached_profile() -> Option<ProfileCache> {
-        ProfileCache::load(&session::keyring_cookie()?)
+        None
     }
 
     pub fn who(&self) -> String {
@@ -730,43 +722,24 @@ impl Client {
     /// Signs in with a pasted `.ROBLOSECURITY` value: validated first, then
     /// made the active session and saved for switching.
     pub fn sign_in_with(config: AccountConfig, raw: &str) -> std::result::Result<Client, SignedOut> {
-        let cookie = Cookie::new(raw).ok_or(SignedOut::NoCookie)?;
-        let mut c = Self::open_with(config, cookie, CookieSource::Keyring)?;
-        session::mark_file_seen();
-        c.source = session::keyring_store_with_source(&c.session.cookie())
-            .map_err(|e| SignedOut::Rejected(format!("signed in, but {e}")))?;
-        let _ = c.remember_account();
-        Ok(c)
+        let _=(config,raw); Err(SignedOut::Rejected("Cookie sign-in is disabled".into()))
     }
 
     /// Switches to a saved account: its session becomes the active one and
     /// is checked with Roblox.
     pub fn switch_to(config: AccountConfig, user_id: u64) -> std::result::Result<Client, SignedOut> {
-        let cookie = session::account_cookie(user_id).ok_or_else(|| {
-            SignedOut::Rejected("that account's saved session is gone from the login keyring; sign in to it again".into())
-        })?;
-        let mut c = Self::open_with(config, cookie, CookieSource::Keyring)?;
-        if c.session.profile.id != user_id {
-            return Err(SignedOut::Rejected("the saved session belongs to another account".into()));
-        }
-        session::mark_file_seen();
-        c.source = session::keyring_store_with_source(&c.session.cookie())
-            .map_err(|e| SignedOut::Rejected(format!("signed in, but {e}")))?;
-        Ok(c)
+        let _=(config,user_id); Err(SignedOut::Rejected("Legacy account switching is disabled".into()))
     }
 
     /// Removes a saved account (its keyring entry).
     pub fn forget_account(user_id: u64) {
-        session::account_forget(user_id);
+        let _=user_id;
     }
 
     /// Signs out: the keyring copy and the display cache go, and the import
     /// file isn't read again until the person signs in.
     pub fn sign_out(mut config: AccountConfig) -> Result<()> {
-        session::keyring_clear()?;
-        ProfileCache::clear();
-        config.signed_out = true;
-        config.save()
+        let _=config; Ok(())
     }
 }
 

@@ -24,3 +24,15 @@ checks/**/waxley-data/
 
 /compress.sh
 /apply-patch.sh
+
+# Ruxen source-preview local build outputs and workspace secrets
+/target-direct/
+/direct-profile-portable/
+**/target/
+*.local.env
+.env
+.env.*
+!.env.example
+**/test-trust.json
+**/account.toml
+**/session.json

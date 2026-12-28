@@ -1,0 +1,14 @@
+<?xml version='1.0' encoding='utf-8'?>
+<roblox version="4">
+  <Item class="Model">
+    <Properties>
+      <string name="Name">InspectionCover</string>
+    </Properties>
+    <Item class="Part">
+      <Properties>
+        <string name="Name">Plate</string>
+        <bool name="Anchored">true</bool>
+      </Properties>
+    </Item>
+  </Item>
+</roblox>

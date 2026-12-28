@@ -15,8 +15,26 @@
 use std::path::Path;
 use std::path::PathBuf;
 
+/// A short-lived profile supplied by our trusted test launcher, never by place
+/// data. Windows KnownFolders otherwise ignores the child APPDATA/HOME vars.
+/// GUI and normal CLI runs stay on their ordinary user profile.
+#[cfg(windows)]
+fn agent_test_root() -> Option<&'static PathBuf> {
+    static ROOT: std::sync::OnceLock<Option<PathBuf>> = std::sync::OnceLock::new();
+    ROOT.get_or_init(|| {
+        let p = PathBuf::from(std::env::var_os("RUSTUDIO_AGENT_TEST_PROFILE_V1")?);
+        if !p.is_absolute() || p.parent().is_none() || !p.is_dir()
+            || !std::env::args_os().any(|a| a == "--no-render" || a == "--build") {
+            return None;
+        }
+        Some(p)
+    }).as_ref()
+}
+
 /// The user's home folder ("." when it can't be found).
 pub fn home() -> PathBuf {
+    #[cfg(windows)]
+    if let Some(p) = agent_test_root() { return p.join("home"); }
     #[cfg(target_arch = "wasm32")]
     return PathBuf::from("/rustudio");
     #[cfg(target_os = "android")]
@@ -48,6 +66,8 @@ fn xdg(var: &str, fallback: &str) -> PathBuf {
 /// rustudio already put there (the content link, the Studio download) keep
 /// being found.
 pub fn data() -> PathBuf {
+    #[cfg(windows)]
+    if let Some(p) = agent_test_root() { return p.join("data"); }
     #[cfg(target_arch = "wasm32")]
     return home().join("data");
     #[cfg(target_os = "android")]
@@ -60,6 +80,8 @@ pub fn data() -> PathBuf {
 
 /// Settings: `$XDG_CONFIG_HOME` or `~/.config` on Linux.
 pub fn config() -> PathBuf {
+    #[cfg(windows)]
+    if let Some(p) = agent_test_root() { return p.join("config"); }
     #[cfg(target_arch = "wasm32")]
     return home().join("config");
     #[cfg(target_os = "android")]
@@ -72,6 +94,8 @@ pub fn config() -> PathBuf {
 
 /// State that outlives a run: `$XDG_STATE_HOME` or `~/.local/state` on Linux.
 pub fn state() -> PathBuf {
+    #[cfg(windows)]
+    if let Some(p) = agent_test_root() { return p.join("state"); }
     #[cfg(target_arch = "wasm32")]
     return home().join("state");
     #[cfg(target_os = "android")]
@@ -84,6 +108,8 @@ pub fn state() -> PathBuf {
 
 /// Caches: `$XDG_CACHE_HOME` or `~/.cache` on Linux.
 pub fn cache() -> PathBuf {
+    #[cfg(windows)]
+    if let Some(p) = agent_test_root() { return p.join("cache"); }
     #[cfg(target_arch = "wasm32")]
     return home().join("cache");
     #[cfg(target_os = "android")]
@@ -96,6 +122,8 @@ pub fn cache() -> PathBuf {
 
 /// Where screenshots go: `~/Pictures` on Linux, the Pictures folder elsewhere.
 pub fn pictures() -> PathBuf {
+    #[cfg(windows)]
+    if let Some(p) = agent_test_root() { return p.join("pictures"); }
     #[cfg(target_arch = "wasm32")]
     return home().join("pictures");
     #[cfg(target_os = "ios")]

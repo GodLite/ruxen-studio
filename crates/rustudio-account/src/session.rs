@@ -70,9 +70,7 @@ impl std::fmt::Display for Cookie {
 impl Cookie {
     /// From the raw line (with or without the `.ROBLOSECURITY=` prefix).
     pub fn new(raw: &str) -> Option<Cookie> {
-        let v = raw.lines().next()?.trim();
-        let v = v.strip_prefix(".ROBLOSECURITY=").unwrap_or(v).trim();
-        (!v.is_empty()).then(|| Cookie(v.to_string()))
+        let _=raw; None
     }
 
     pub(crate) fn header(&self) -> String {
@@ -125,7 +123,7 @@ pub enum CookieSource {
 }
 
 fn keyring_disabled() -> bool {
-    std::env::var_os("RUSTUDIO_NO_KEYRING").is_some()
+    true // Dedicated OAuth fork never opens the legacy cookie keyring.
 }
 
 /// Sessions older builds stored with `secret-tool` (attributes `service
@@ -402,12 +400,7 @@ fn mark_seen(file: &Path, c: &Cookie) {
 /// Marks whatever the cookie file holds now as already imported (before a
 /// switch, so the file doesn't switch back).
 pub fn mark_file_seen() {
-    if std::env::var_os("RUSTUDIO_COOKIE_FILE").is_some() {
-        return;
-    }
-    if let Ok(Some(f)) = file_cookie() {
-        mark_seen(&cookie_file(), &f);
-    }
+    // Never mark, import, migrate or erase legacy credentials.
 }
 
 /// The import file's cookie (only if it is not readable by others).
@@ -425,24 +418,7 @@ fn explicit_cookie(path: &Path) -> Result<Option<(Cookie, CookieSource)>> {
 }
 
 fn read_cookie_file(path: &Path) -> Result<Option<Cookie>> {
-    let Ok(meta) = std::fs::metadata(path) else {
-        return Ok(None);
-    };
-    #[cfg(unix)]
-    {
-        use std::os::unix::fs::PermissionsExt;
-        if meta.permissions().mode() & 0o077 != 0 {
-            return Err(Error(format!(
-                "{} is readable by other users; chmod 600 it",
-                path.display()
-            )));
-        }
-    }
-    #[cfg(not(unix))]
-    let _ = meta;
-    let mut s = String::new();
-    std::fs::File::open(&path)?.read_to_string(&mut s)?;
-    Ok(Cookie::new(&s))
+    let _=path; Ok(None) // No file read, even for an explicit override.
 }
 
 /// The cookie to use: the keyring, else the import file (copied into the
@@ -455,15 +431,7 @@ fn read_cookie_file(path: &Path) -> Result<Option<Cookie>> {
 /// with the same file lost to whatever the keyring held (the file was seen),
 /// and silently signed in as the keyring's account instead.
 pub fn load_cookie(allow_file: bool) -> Result<Option<(Cookie, CookieSource)>> {
-    if let Some(uid) = std::env::var("RUSTUDIO_ACCOUNT_ID")
-        .ok()
-        .and_then(|s| s.trim().parse::<u64>().ok())
-    {
-        if let Some(found) = account_cookie_with_source(uid) {
-            return Ok(Some(found));
-        }
-    }
-    load_cookie_from(allow_file, &cookie_file(), std::env::var_os("RUSTUDIO_COOKIE_FILE").is_some())
+    let _=allow_file; Ok(None)
 }
 
 /// `load_cookie` with the cookie file at `file`, `explicit` when the run
@@ -797,42 +765,7 @@ impl Session {
     /// Asks Roblox who the cookie belongs to. Err(SIGNED_OUT…) when it isn't
     /// accepted; the cookie never appears in the error.
     pub fn validate(cookie: Cookie) -> Result<Session> {
-        let agent = session_agent();
-        let r = agent
-            .get(AUTHENTICATED_URL)
-            .header("Cookie", &cookie.header())
-            .call()
-            .map_err(|e| Error(format!("{SIGNED_OUT} (could not reach Roblox: {e})")))?;
-        let rotated = rotated_cookie(&r);
-        let (status, text) = text_of(r)?;
-        if status != 200 {
-            return Err(Error(format!(
-                "{SIGNED_OUT} (Roblox did not accept the saved session: HTTP {status})"
-            )));
-        }
-        let profile: Profile = serde_json::from_str(&text)
-            .map_err(|_| Error(format!("{SIGNED_OUT} (unexpected reply from Roblox)")))?;
-        // Roblox hands out the next `.ROBLOSECURITY` value on the identity
-        // call when the stored one is outdated. Using it from here on is what
-        // keeps asset delivery working: it already refuses an outdated value
-        // with "Authentication required to access Asset." [verified: live
-        // 2026-11-15 — the stored value validated here but assetdelivery
-        // answered 401 code 11, and the same request with the rotated value
-        // served the animation asset (1166 bytes) and the account's place].
-        let cookie = match rotated {
-            Some(new) if new.0 != cookie.0 => {
-                persist_rotation(&new, &cookie, profile.id);
-                new
-            }
-            _ => cookie,
-        };
-        Ok(Session {
-            cookie: Arc::new(Mutex::new(cookie)),
-            agent,
-            csrf: Arc::new(Mutex::new(None)),
-            persist: true,
-            profile,
-        })
+        let _=cookie; Err(Error::new("Legacy Roblox session sign-in is disabled in this build"))
     }
 
     /// A copy for background threads, so they don't queue on the account's

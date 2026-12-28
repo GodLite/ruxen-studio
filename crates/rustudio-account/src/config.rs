@@ -42,13 +42,11 @@ pub struct AccountConfig {
 impl AccountConfig {
     #[cfg(not(target_arch = "wasm32"))]
     pub fn path() -> PathBuf {
-        if let Ok(p) = std::env::var("RUSTUDIO_ACCOUNT_CONFIG") {
-            return PathBuf::from(p);
-        }
+        // Do not open or migrate another build’s account configuration.
         dirs::config_dir()
             .unwrap_or_else(|| PathBuf::from("."))
             .join("rustudio")
-            .join("account.toml")
+            .join("openid-account.toml")
     }
 
     #[cfg(target_arch = "wasm32")]

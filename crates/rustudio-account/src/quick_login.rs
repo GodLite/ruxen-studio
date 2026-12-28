@@ -96,19 +96,7 @@ fn roblox_error(text: &str) -> Option<String> {
 impl QuickLogin {
     /// Asks Roblox for a new code.
     pub fn start() -> Result<QuickLogin> {
-        let (status, text) = call(&session_agent(), CREATE, &serde_json::json!({}))?;
-        if status != 200 {
-            return Err(err(format!(
-                "Roblox didn't give a sign-in code (HTTP {status}{})",
-                roblox_error(&text).map(|m| format!(": {m}")).unwrap_or_default()
-            )));
-        }
-        let v: serde_json::Value = serde_json::from_str(&text)?;
-        let field = |k: &str| v.get(k).and_then(|x| x.as_str()).filter(|s| !s.is_empty()).map(str::to_owned);
-        match (field("code"), field("privateKey")) {
-            (Some(code), Some(private_key)) => Ok(QuickLogin { code, private_key }),
-            _ => Err(err("Roblox's sign-in code reply had no code")),
-        }
+        Err(crate::Error::new("Legacy Quick Login is disabled; use Roblox OAuth in the editor"))
     }
 
     fn body(&self) -> serde_json::Value {
