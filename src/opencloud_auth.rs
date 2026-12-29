@@ -16,6 +16,10 @@ const TOKEN: &str = "https://apis.roblox.com/oauth/v1/token";
 const USERINFO: &str = "https://apis.roblox.com/oauth/v1/userinfo";
 pub const REDIRECT: &str = "http://localhost:43821/rustudio/callback";
 const CALLBACK: &str = "/rustudio/callback";
+// The production redirect is intentionally fixed. Only the native tests
+// that actually bind this callback share its process-local reservation.
+#[cfg(test)]
+static CALLBACK_PORT_TEST: std::sync::Mutex<()> = std::sync::Mutex::new(());
 pub const SCOPE: &str = "openid profile";
 #[path = "opencloud_snapshot.rs"]
 mod snapshot;
@@ -644,6 +648,7 @@ mod tests {
     use super::*;
     #[test]
     fn direct_authorize_and_cancelled_callback() {
+        let _callback_port = CALLBACK_PORT_TEST.lock().unwrap_or_else(|e| e.into_inner());
         let (p, url) =
             begin("12345", false, false).expect("fixed callback port free in isolated test");
         assert_eq!(
@@ -829,6 +834,7 @@ mod wire_tests {
     }
     #[test]
     fn expiry_renewal_uses_same_app_account_and_only_granted_scopes() {
+        let _callback_port = CALLBACK_PORT_TEST.lock().unwrap_or_else(|e| e.into_inner());
         // Request snapshot, but Roblox grants only openid + universe read.
         // The zero-second lifetime is kept as an expired context, not a live grant.
         let (origin, wire) = server(vec![
@@ -886,6 +892,7 @@ mod wire_tests {
     }
     #[test]
     fn explicit_snapshot_renewal_retains_grant_and_rejects_account_switch() {
+        let _callback_port = CALLBACK_PORT_TEST.lock().unwrap_or_else(|e| e.into_inner());
         let user = test_identity_with_deadline(true, Instant::now());
         let g = user.project_grant().unwrap();
         let (p, url) = user.begin_reauthorize().unwrap();
