@@ -169,6 +169,101 @@ fn source(doc: &Document, id: Ref) -> R<String> {
         _ => Err(fail("Source not available")),
     }
 }
+/// Account-free native read-only lookup. Keep the existing write path and
+/// its script resolver unchanged: these commands never mutate a Document.
+fn exact_read_path(doc: &Document, path: &str) -> R<Ref> {
+    if path.is_empty() || path.len() > 1024 {
+        return Err(fail("invalid instance path length"));
+    }
+    let parts: Vec<_> = path.split('/').collect();
+    if parts.len() > 64
+        || parts.iter().any(|p| {
+            p.is_empty()
+                || p.starts_with('$')
+                || *p == "."
+                || *p == ".."
+                || p.chars().any(char::is_control)
+        })
+    {
+        return Err(fail("invalid instance path"));
+    }
+    let mut parent = doc.dom.root_ref();
+    for piece in parts {
+        let mut matches = doc
+            .dom
+            .get_by_ref(parent)
+            .ok_or("missing instance parent")?
+            .children()
+            .iter()
+            .copied()
+            .filter(|r| doc.dom.get_by_ref(*r).is_some_and(|i| i.name == piece));
+        parent = matches.next().ok_or("instance path not found")?;
+        if matches.next().is_some() {
+            return Err(fail("ambiguous instance path"));
+        }
+    }
+    Ok(parent)
+}
+
+fn native_find(doc: &Document, place: &[u8], name: &str, path: &str) -> R<Value> {
+    let target = exact_read_path(doc, path)?;
+    let i = doc.dom.get_by_ref(target).ok_or("missing instance")?;
+    let count = i.children().len();
+    if i.class.as_str().len() > 256 || count > 160_000 {
+        return Err(fail("native child count exceeds read-only instance limit"));
+    }
+    let mut children = Vec::new();
+    for r in i.children().iter().take(250) {
+        let child = doc.dom.get_by_ref(*r).ok_or("missing child")?;
+        if child.name.len() > 256 || child.class.as_str().len() > 256 {
+            return Err(fail("native child name exceeds read-only receipt limit"));
+        }
+        children.push(json!({"name":child.name,"class":child.class.as_str()}));
+    }
+    Ok(json!({
+        "place":name,"blake3":blake3::hash(place).to_hex().to_string(),
+        "path":path.split('/').collect::<Vec<_>>(),"class":i.class.as_str(),
+        "children":children,"child_count":count,"truncated":count>250
+    }))
+}
+
+fn native_get_source(
+    doc: &Document,
+    place: &[u8],
+    name: &str,
+    path: &str,
+    start: usize,
+    limit: usize,
+) -> R<Value> {
+    use sha2::{Digest, Sha256};
+    if start == 0 || !(1..=200).contains(&limit) {
+        return Err(fail("line starts at 1; limit 1..200"));
+    }
+    let target = exact_read_path(doc, path)?;
+    let i = doc.dom.get_by_ref(target).ok_or("missing instance")?;
+    if !matches!(i.class.as_str(), "Script" | "LocalScript" | "ModuleScript") {
+        return Err(fail("not a supported script"));
+    }
+    // Read stored Source, without cloning the whole string or falling back to
+    // execution or a remote asset. Only the bounded selection is serialized.
+    let Some(Variant::String(s)) = i.properties.get(&ustr("Source")) else {
+        return Err(fail("source unavailable"));
+    };
+    if s.len() as u64 > 64 * MIB {
+        return Err(fail("source exceeds bounded read-only byte limit"));
+    }
+    let lines: Vec<_> = s.lines().skip(start - 1).take(limit).collect();
+    if lines.iter().map(|l| l.len()).sum::<usize>() > 32768 {
+        return Err(fail("reduce requested line count"));
+    }
+    Ok(json!({
+        "place":name,"blake3":blake3::hash(place).to_hex().to_string(),
+        "path":path.split('/').collect::<Vec<_>>(),"class":i.class.as_str(),
+        "sha256":format!("{:x}",Sha256::digest(s.as_bytes())),
+        "bytes":s.len(),"start":start,"lines":lines,"total_lines":s.lines().count()
+    }))
+}
+
 pub fn dispatch(root: &Path, args: &[String], allow_source: bool) -> R<Value> {
     let root = checked_dir(root)?;
     if root.parent().is_none() {
@@ -184,6 +279,10 @@ pub fn dispatch(root: &Path, args: &[String], allow_source: bool) -> R<Value> {
     match (op,args.len()) {
       ("inspect",2)=>{let mut counts=BTreeMap::<String,usize>::new();for i in doc.dom.descendants(){*counts.entry(i.class.to_string()).or_default()+=1}
         Ok(json!({"place":args[1],"classes":counts,"blake3":blake3::hash(&place).to_hex().to_string()}))}
+      ("find",3)=>native_find(&doc,&place,&args[1],&args[2]),
+      ("get-source",5)=>native_get_source(&doc,&place,&args[1],&args[2],
+        args[3].parse().map_err(|_|fail("invalid start line"))?,
+        args[4].parse().map_err(|_|fail("invalid line limit"))?),
       ("asset-proof",3)=>crate::agent_asset_proof::evidence(&doc,&args[2]),
       ("import",4)|("import-at",7)=>{
         let assets=directory(&root,"assets")?;
@@ -223,7 +322,7 @@ pub fn dispatch(root: &Path, args: &[String], allow_source: bool) -> R<Value> {
         let s=String::from_utf8(b).map_err(|_|fail("source must be UTF-8"))?;
         doc.set_props("Set local script source",vec![(id,ustr("Source"),Variant::String(s.clone()))],None);
         if source(&doc,id)?!=s{return Err(fail("source readback mismatch"))} result_copy(&doc,&p,&args[5])}
-      _=>Err(fail("supported: inspect PLACE | import PLACE ASSET NEW_PLACE | source-info PLACE INSTANCE/PATH | set-source PLACE INSTANCE/PATH OLD_BLAKE3 FILE.luau NEW_PLACE"))
+      _=>Err(fail("supported: inspect PLACE | find PLACE INSTANCE/PATH | get-source PLACE INSTANCE/PATH START LIMIT | import PLACE ASSET NEW_PLACE | source-info PLACE INSTANCE/PATH | set-source PLACE INSTANCE/PATH OLD_BLAKE3 FILE.luau NEW_PLACE"))
     }
 }
 pub fn run(args: &[String]) -> i32 {
