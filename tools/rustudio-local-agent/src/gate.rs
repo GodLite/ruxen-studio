@@ -2,11 +2,41 @@
 use super::{bad, RR};
 use std::{
     fs,
+    io::Read,
     path::Path,
     process::{Command, Stdio},
+    sync::mpsc,
     time::{Duration, Instant},
 };
-pub fn run(mut c: Command, d: &Path, exe: &Path, seconds: u64) -> RR<()> {
+
+pub fn run(c: Command, d: &Path, exe: &Path, seconds: u64) -> RR<()> {
+    run_guarded(c, d, exe, seconds, None).map(|_| ())
+}
+
+/// The existing editor's read-only native inspection command needs only the
+/// freshly populated private copy and a bounded JSON stdout receipt. It uses
+/// the same firewall/seccomp, profile and deadline checks as every other child.
+pub fn run_native_inspect(
+    c: Command,
+    d: &Path,
+    exe: &Path,
+    workspace: &Path,
+    seconds: u64,
+) -> RR<Vec<u8>> {
+    if workspace != d.join("workspace") {
+        return bad("native inspection workspace must be the isolated copy");
+    }
+    super::check(workspace, true)?;
+    run_guarded(c, d, exe, seconds, Some(workspace))
+}
+
+fn run_guarded(
+    mut c: Command,
+    d: &Path,
+    exe: &Path,
+    seconds: u64,
+    inspect_root: Option<&Path>,
+) -> RR<Vec<u8>> {
     c.env_clear();
     for k in ["SystemRoot", "WINDIR", "SystemDrive", "LANG", "LC_ALL"] {
         if let Some(v) = std::env::var_os(k) {
@@ -60,6 +90,12 @@ pub fn run(mut c: Command, d: &Path, exe: &Path, seconds: u64) -> RR<()> {
         .stdout(Stdio::null())
         .stderr(Stdio::null())
         .current_dir(d);
+    if let Some(workspace) = inspect_root {
+        // Never inherit the owner's workspace, edit enablement, account or
+        // trust file. This is a fixed read-only command on a temporary copy.
+        c.env("RUSTUDIO_AGENT_WORKSPACE", workspace)
+            .stdout(Stdio::piped());
+    }
     #[cfg(all(target_os = "linux", target_arch = "x86_64"))]
     {
         use std::os::unix::process::CommandExt;
@@ -122,13 +158,70 @@ pub fn run(mut c: Command, d: &Path, exe: &Path, seconds: u64) -> RR<()> {
         return bad("no offline test boundary on this platform");
     }
     let mut child = c.spawn()?;
+    // Drain only the inspection receipt, concurrently and with a hard read
+    // limit, so a child cannot fill a pipe and deadlock the deadline loop.
+    let receipt = if inspect_root.is_some() {
+        let Some(stdout) = child.stdout.take() else {
+            let _ = child.kill();
+            let _ = child.wait();
+            return bad("native inspection: no receipt pipe");
+        };
+        let (tx, rx) = mpsc::channel();
+        std::thread::spawn(move || {
+            let mut bytes = Vec::new();
+            let result = stdout
+                .take(super::binary::MAX_RECEIPT_BYTES + 1)
+                .read_to_end(&mut bytes)
+                .map(|_| bytes);
+            let _ = tx.send(result);
+        });
+        Some(rx)
+    } else {
+        None
+    };
+    let mut captured = None;
     let start = Instant::now();
     loop {
+        if captured.is_none() {
+            if let Some(rx) = &receipt {
+                match rx.try_recv() {
+                    Ok(Ok(bytes)) if bytes.len() as u64 <= super::binary::MAX_RECEIPT_BYTES => {
+                        captured = Some(bytes);
+                    }
+                    Ok(Ok(_)) => {
+                        let _ = child.kill();
+                        let _ = child.wait();
+                        return bad("native inspection: receipt size limit exceeded");
+                    }
+                    Ok(Err(_)) | Err(mpsc::TryRecvError::Disconnected) => {
+                        let _ = child.kill();
+                        let _ = child.wait();
+                        return bad("native inspection: cannot read receipt");
+                    }
+                    Err(mpsc::TryRecvError::Empty) => (),
+                }
+            }
+        }
         if let Some(s) = child.try_wait()? {
             if !s.success() {
                 return bad("RuStudio process exited with error");
             }
-            return Ok(());
+            if let Some(rx) = receipt {
+                // A successfully exited child should close stdout. Bound this
+                // wait too instead of joining a pipe held by another process.
+                let bytes = match captured {
+                    Some(bytes) => bytes,
+                    None => rx
+                        .recv_timeout(Duration::from_secs(2))
+                        .map_err(|_| "native inspection: receipt did not close")?
+                        .map_err(|_| "native inspection: cannot read receipt")?,
+                };
+                if bytes.is_empty() || bytes.len() as u64 > super::binary::MAX_RECEIPT_BYTES {
+                    return bad("native inspection: empty or oversized receipt");
+                }
+                return Ok(bytes);
+            }
+            return Ok(Vec::new());
         }
         if start.elapsed() > Duration::from_secs(seconds) {
             let _ = child.kill();
