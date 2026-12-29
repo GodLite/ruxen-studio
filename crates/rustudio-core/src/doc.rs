@@ -4043,7 +4043,9 @@ impl Document {
         // whenever `LightingStyle` is absent or still at the unmigrated
         // Realistic default (0) on a Legacy / Voxel / Compatibility / ShadowMap
         // place, and mark the migration attribute so later script/editor edits
-        // to `LightingStyle` are preserved.
+        // to `LightingStyle` are preserved. Attributes that could not be decoded
+        // remain opaque bytes: don't overwrite them with a marker or infer an
+        // explicit stored style. Missing properties use lighting_style_default.
         if let Some(l) = self.find_child(root, "Lighting") {
             if let Some(i) = self.dom.get_by_ref_mut(l) {
                 let key = |k: &str| rbx_dom_weak::ustr(k);
@@ -4053,7 +4055,8 @@ impl Document {
                     }
                     _ => false,
                 };
-                if !migrated {
+                let unread = matches!(i.properties.get(&key("Attributes")), Some(Variant::BinaryString(b)) if !AsRef::<[u8]>::as_ref(b).is_empty());
+                if !migrated && !unread {
                     let stored_style = match i.properties.get(&key("LightingStyle")) {
                         Some(Variant::Enum(e)) => Some(e.to_u32()),
                         _ => None,
