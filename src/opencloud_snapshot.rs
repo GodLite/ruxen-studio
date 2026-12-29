@@ -72,6 +72,7 @@ fn get_json<T: serde::de::DeserializeOwned>(
     asset: bool,
 ) -> Result<T, E> {
     // Callers supply one of two fixed API routes, interpolating validated numeric IDs only.
+    grant.require_active()?;
     let mut req = agent
         .get(uri)
         .header("Authorization", format!("Bearer {}", grant.token))
@@ -82,7 +83,7 @@ fn get_json<T: serde::de::DeserializeOwned>(
     let mut response = req.call().map_err(|_| "Cannot reach Roblox Open Cloud")?;
     match response.status().as_u16() {
         200 => (),
-        401 => return Err("Cloud session expired; sign in again"),
+        401 => return Err(grant.rejected()),
         403 | 404 => {
             return Err("This grant cannot read this published place; use Studio's Download a Copy")
         }
@@ -387,11 +388,13 @@ mod tests {
         time::{Duration, Instant},
     };
     fn grant() -> ProjectGrant {
-        ProjectGrant {
-            token: "synthetic-test-value".into(),
-            expires: Instant::now() + Duration::from_secs(30),
-            snapshot: true,
-        }
+        ProjectGrant::new(
+            "synthetic-test-value".into(),
+            Instant::now() + Duration::from_secs(30),
+            true,
+            "12345",
+            true,
+        )
     }
     fn fixture() -> Vec<u8> {
         fn chunk(out: &mut Vec<u8>, name: &[u8; 4], body: &[u8]) {
@@ -473,6 +476,20 @@ mod tests {
             self.calls.borrow_mut().push("cdn");
             save(&mut self.data.as_slice())
         }
+    }
+    #[test]
+    fn snapshot_401_invalidates_grant_and_refuses_further_calls() {
+        let g = grant();
+        let (origin, wire) = super::super::wire_tests::server(vec![(401, "{}".into())]);
+        let result: Result<Place, E> =
+            get_json(&direct_agent(), format!("{origin}/places/34"), &g, false);
+        assert_eq!(result.err(), Some(super::super::CLOUD_REAUTHORIZE));
+        assert_eq!(g.state(), super::super::GrantState::Rejected);
+        assert!(!g.can_snapshot());
+        let result: Result<Delivery, E> =
+            get_json(&direct_agent(), format!("{origin}/delivery/34"), &g, true);
+        assert_eq!(result.err(), Some(super::super::CLOUD_REAUTHORIZE));
+        assert_eq!(wire.join().unwrap().len(), 1);
     }
     #[test]
     fn real_http_headers_separate_api_from_cdn_and_refuse_redirects() {

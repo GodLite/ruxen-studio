@@ -16,6 +16,10 @@ const TOKEN: &str = "https://apis.roblox.com/oauth/v1/token";
 const USERINFO: &str = "https://apis.roblox.com/oauth/v1/userinfo";
 pub const REDIRECT: &str = "http://localhost:43821/rustudio/callback";
 const CALLBACK: &str = "/rustudio/callback";
+// The production redirect is intentionally fixed. Only the native tests
+// that actually bind this callback share its process-local reservation.
+#[cfg(test)]
+static CALLBACK_PORT_TEST: std::sync::Mutex<()> = std::sync::Mutex::new(());
 pub const SCOPE: &str = "openid profile";
 #[path = "opencloud_snapshot.rs"]
 mod snapshot;
@@ -31,6 +35,12 @@ fn scopes(projects: bool, snapshot: bool) -> &'static str {
     }
 }
 pub const PROJECT_SCOPE: &str = "openid profile universe:read";
+const PROJECT_IDENTITY_ONLY_SCOPE: &str = "openid universe:read";
+const SNAPSHOT_IDENTITY_ONLY_SCOPE: &str = "openid universe:read legacy-asset:manage";
+const CLOUD_REAUTHORIZE: E = "Experience access expired or was rejected; reauthorize on Roblox";
+fn contains_scope(scopes: &str, scope: &str) -> bool {
+    scopes.split_ascii_whitespace().any(|s| s == scope)
+}
 const UNIVERSES: &str = "https://apis.roblox.com/cloud/v2/universes";
 
 type E = &'static str;
@@ -39,8 +49,8 @@ pub struct Pending {
     state: String,
     verifier: String,
     id: String,
-    projects: bool,
-    snapshot: bool,
+    scope: &'static str,
+    expected_sub: Option<String>,
 }
 #[derive(Deserialize, Clone)]
 pub struct Identity {
@@ -54,11 +64,36 @@ impl Identity {
     pub fn project_grant(&self) -> Option<std::sync::Arc<ProjectGrant>> {
         self.grant.clone()
     }
+    /// A renewal is explicit and bound to the exact previously granted app,
+    /// account and permission set. A profile-only identity cannot elevate it.
+    pub fn begin_reauthorize(&self) -> Result<(Pending, String), E> {
+        let grant = self
+            .grant
+            .as_ref()
+            .ok_or("No prior experience permission to renew")?;
+        if grant.active() {
+            return Err("Experience access is still active");
+        }
+        begin_scope(
+            &grant.client_id,
+            grant.renewal_scope,
+            Some(self.sub.clone()),
+        )
+    }
+}
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum GrantState {
+    Active,
+    Expired,
+    Rejected,
 }
 pub struct ProjectGrant {
     token: String,
     expires: Instant,
     snapshot: bool,
+    client_id: String,
+    renewal_scope: &'static str,
+    invalidated: AtomicBool,
 }
 #[derive(Deserialize, Clone)]
 #[serde(rename_all = "camelCase")]
@@ -77,8 +112,63 @@ pub fn resource_id(s: &str) -> bool {
         && s.parse::<u64>().is_ok_and(|n| n > 0)
 }
 impl ProjectGrant {
+    fn new(
+        token: String,
+        expires: Instant,
+        snapshot: bool,
+        client_id: &str,
+        profile: bool,
+    ) -> Self {
+        let renewal_scope = match (profile, snapshot) {
+            (true, false) => PROJECT_SCOPE,
+            (true, true) => SNAPSHOT_SCOPE,
+            (false, false) => PROJECT_IDENTITY_ONLY_SCOPE,
+            (false, true) => SNAPSHOT_IDENTITY_ONLY_SCOPE,
+        };
+        Self {
+            token,
+            expires,
+            snapshot,
+            client_id: client_id.to_owned(),
+            renewal_scope,
+            invalidated: AtomicBool::new(false),
+        }
+    }
+    pub fn state(&self) -> GrantState {
+        if self.invalidated.load(Ordering::Acquire) {
+            GrantState::Rejected
+        } else if Instant::now() >= self.expires {
+            GrantState::Expired
+        } else {
+            GrantState::Active
+        }
+    }
     pub fn active(&self) -> bool {
-        Instant::now() < self.expires
+        self.state() == GrantState::Active
+    }
+    pub fn remaining(&self) -> Option<Duration> {
+        self.active()
+            .then(|| self.expires.saturating_duration_since(Instant::now()))
+    }
+    pub fn renewal_scope(&self) -> &'static str {
+        self.renewal_scope
+    }
+    pub fn snapshot_permission(&self) -> bool {
+        self.snapshot
+    }
+    pub fn invalidate(&self) {
+        self.invalidated.store(true, Ordering::Release);
+    }
+    fn require_active(&self) -> Result<(), E> {
+        if self.active() {
+            Ok(())
+        } else {
+            Err(CLOUD_REAUTHORIZE)
+        }
+    }
+    fn rejected(&self) -> E {
+        self.invalidate();
+        CLOUD_REAUTHORIZE
     }
     pub fn universe(&self, id: &str) -> Result<Project, E> {
         self.universe_via(&direct_agent(), UNIVERSES, id)
@@ -91,9 +181,7 @@ impl ProjectGrant {
         )
     }
     fn config_via(&self, agent: &ureq::Agent, base: &str, id: &str) -> Result<String, E> {
-        if !self.active() {
-            return Err("Cloud access expired; sign in again");
-        }
+        self.require_active()?;
         if !resource_id(id) {
             return Err("Enter a numeric universe ID");
         }
@@ -106,7 +194,7 @@ impl ProjectGrant {
             .map_err(|_| "Cannot reach Roblox config history")?;
         match r.status().as_u16() {
             200 => {}
-            401 => return Err("Cloud access expired; sign in again"),
+            401 => return Err(self.rejected()),
             403 => return Err("Roblox did not grant config history access for this experience"),
             404 => return Err("Config history unavailable for this experience"),
             429 => return Err("Roblox rate limit; try again later"),
@@ -148,9 +236,7 @@ impl ProjectGrant {
         }
     }
     fn universe_via(&self, agent: &ureq::Agent, base: &str, id: &str) -> Result<Project, E> {
-        if !self.active() {
-            return Err("Cloud access expired; sign in again");
-        }
+        self.require_active()?;
         if !resource_id(id) {
             return Err("Enter a numeric universe ID");
         }
@@ -162,7 +248,7 @@ impl ProjectGrant {
             .map_err(|_| "Cannot reach Roblox Open Cloud")?;
         match r.status().as_u16() {
             200 => {}
-            401 => return Err("Cloud access expired; sign in again"),
+            401 => return Err(self.rejected()),
             403 => return Err("Roblox did not grant access to this experience"),
             404 => return Err("Experience not found or not available to this grant"),
             429 => return Err("Roblox rate limit; try again later"),
@@ -215,6 +301,13 @@ pub fn begin(id: &str, projects: bool, snapshot: bool) -> Result<(Pending, Strin
     if snapshot && !projects {
         return Err("Select experience access before enabling snapshots");
     }
+    begin_scope(id, scopes(projects, snapshot), None)
+}
+fn begin_scope(
+    id: &str,
+    scope: &'static str,
+    expected_sub: Option<String>,
+) -> Result<(Pending, String), E> {
     if log::max_level() >= log::LevelFilter::Debug {
         return Err("Turn off debug/trace logging before using account access");
     }
@@ -232,7 +325,7 @@ pub fn begin(id: &str, projects: bool, snapshot: bool) -> Result<(Pending, Strin
     u.query_pairs_mut().extend_pairs([
         ("client_id", id),
         ("response_type", "code"),
-        ("scope", scopes(projects, snapshot)),
+        ("scope", scope),
         ("redirect_uri", REDIRECT),
         ("state", &state),
         ("code_challenge", &challenge(&verifier)),
@@ -244,8 +337,8 @@ pub fn begin(id: &str, projects: bool, snapshot: bool) -> Result<(Pending, Strin
             state,
             verifier,
             id: id.to_owned(),
-            projects,
-            snapshot,
+            scope,
+            expected_sub,
         },
         u.into(),
     ))
@@ -381,10 +474,11 @@ pub fn complete(p: Pending, stop: &AtomicBool) -> Result<Identity, E> {
     if stop.load(Ordering::Acquire) {
         return Err("Sign-in cancelled");
     }
-    let user = exchange(&p.id, &p.verifier, &code, p.projects, p.snapshot)?;
+    let user = exchange(&p.id, &p.verifier, &code, p.scope)?;
     if stop.load(Ordering::Acquire) {
         return Err("Sign-in cancelled");
     }
+    same_account(p.expected_sub.as_deref(), &user)?;
     Ok(user)
 }
 fn direct_agent() -> ureq::Agent {
@@ -396,24 +490,17 @@ fn direct_agent() -> ureq::Agent {
         .build()
         .into()
 }
-fn exchange(
-    id: &str,
-    verifier: &str,
-    code: &str,
-    projects: bool,
-    snapshot: bool,
-) -> Result<Identity, E> {
-    exchange_via(
-        &direct_agent(),
-        TOKEN,
-        USERINFO,
-        id,
-        verifier,
-        code,
-        projects,
-        snapshot,
-    )
+fn same_account(expected: Option<&str>, user: &Identity) -> Result<(), E> {
+    if expected.is_some_and(|sub| sub != user.sub) {
+        Err("Reauthorization returned another Roblox account; sign out to switch accounts")
+    } else {
+        Ok(())
+    }
 }
+fn exchange(id: &str, verifier: &str, code: &str, scope: &'static str) -> Result<Identity, E> {
+    exchange_scope_via(&direct_agent(), TOKEN, USERINFO, id, verifier, code, scope)
+}
+#[cfg(test)]
 fn exchange_via(
     a: &ureq::Agent,
     token_url: &str,
@@ -423,6 +510,25 @@ fn exchange_via(
     code: &str,
     projects: bool,
     snapshot: bool,
+) -> Result<Identity, E> {
+    exchange_scope_via(
+        a,
+        token_url,
+        profile_url,
+        id,
+        verifier,
+        code,
+        scopes(projects, snapshot),
+    )
+}
+fn exchange_scope_via(
+    a: &ureq::Agent,
+    token_url: &str,
+    profile_url: &str,
+    id: &str,
+    verifier: &str,
+    code: &str,
+    requested: &'static str,
 ) -> Result<Identity, E> {
     if log::max_level() >= log::LevelFilter::Debug {
         return Err("Turn off debug/trace logging before using account access");
@@ -436,6 +542,8 @@ fn exchange_via(
             ("code_verifier", verifier),
         ])
         .finish();
+    // Bound lifetime from the start of the exchange, never after userinfo.
+    let token_requested_at = Instant::now();
     let mut r = a
         .post(token_url)
         .header("Content-Type", "application/x-www-form-urlencoded")
@@ -460,24 +568,23 @@ fn exchange_via(
     {
         return Err("Invalid access token");
     }
-    let requested = scopes(projects, snapshot);
-    let explicitly_granted = snapshot
+    let explicitly_granted = contains_scope(requested, "legacy-asset:manage")
         && t.scope.as_ref().is_some_and(|s| {
-            s.split_ascii_whitespace()
-                .any(|k| k == "legacy-asset:manage")
-                && s.split_ascii_whitespace().any(|k| k == "universe:read")
+            contains_scope(s, "legacy-asset:manage") && contains_scope(s, "universe:read")
         });
     let returned = t.scope.as_deref().unwrap_or(requested);
     if !returned
         .split_ascii_whitespace()
-        .all(|sc| requested.split_ascii_whitespace().any(|w| w == sc))
+        .all(|sc| contains_scope(requested, sc))
     {
         return Err("Unexpected permission scope");
     }
-    let project_granted = projects
-        && returned
-            .split_ascii_whitespace()
-            .any(|s| s == "universe:read");
+    if !contains_scope(returned, "openid") {
+        return Err("Roblox did not grant account identity access");
+    }
+    let project_granted =
+        contains_scope(requested, "universe:read") && contains_scope(returned, "universe:read");
+    let profile_granted = contains_scope(returned, "profile");
     let mut r = a
         .get(profile_url)
         .header("Authorization", format!("Bearer {}", t.access_token))
@@ -505,27 +612,35 @@ fn exchange_via(
     }
     if project_granted {
         let ttl = t.expires_in.unwrap_or(900).min(900).saturating_sub(5);
-        if ttl > 0 {
-            u.grant = Some(std::sync::Arc::new(ProjectGrant {
-                snapshot: explicitly_granted,
-                token: t.access_token,
-                expires: Instant::now() + Duration::from_secs(ttl),
-            }));
-        }
+        // Preserve only the in-memory prior granted scope/app so even a grant
+        // that expires during exchange can be explicitly renewed. It cannot be used.
+        u.grant = Some(std::sync::Arc::new(ProjectGrant::new(
+            t.access_token,
+            token_requested_at + Duration::from_secs(ttl),
+            explicitly_granted,
+            id,
+            profile_granted,
+        )));
     }
     Ok(u)
 }
 #[cfg(test)]
 pub(super) fn test_identity(snapshot: bool) -> Identity {
+    test_identity_with_deadline(snapshot, Instant::now() + Duration::from_secs(30))
+}
+#[cfg(test)]
+pub(super) fn test_identity_with_deadline(snapshot: bool, expires: Instant) -> Identity {
     Identity {
         sub: "fixture".into(),
         preferred_username: None,
         name: None,
-        grant: Some(std::sync::Arc::new(ProjectGrant {
-            token: "synthetic-only".into(),
-            expires: Instant::now() + Duration::from_secs(30),
+        grant: Some(std::sync::Arc::new(ProjectGrant::new(
+            "synthetic-only".into(),
+            expires,
             snapshot,
-        })),
+            "12345",
+            true,
+        ))),
     }
 }
 #[cfg(test)]
@@ -533,6 +648,7 @@ mod tests {
     use super::*;
     #[test]
     fn direct_authorize_and_cancelled_callback() {
+        let _callback_port = CALLBACK_PORT_TEST.lock().unwrap_or_else(|e| e.into_inner());
         let (p, url) =
             begin("12345", false, false).expect("fixed callback port free in isolated test");
         assert_eq!(
@@ -717,6 +833,123 @@ mod wire_tests {
         assert_eq!(h.join().unwrap().len(), 1);
     }
     #[test]
+    fn expiry_renewal_uses_same_app_account_and_only_granted_scopes() {
+        let _callback_port = CALLBACK_PORT_TEST.lock().unwrap_or_else(|e| e.into_inner());
+        // Request snapshot, but Roblox grants only openid + universe read.
+        // The zero-second lifetime is kept as an expired context, not a live grant.
+        let (origin, wire) = server(vec![
+            (200, serde_json::json!({"access_token":"synthetic-only","token_type":"Bearer","scope":"openid universe:read","expires_in":3,"refresh_token":"ignored-fixture"}).to_string()),
+            (200, r#"{"sub":"fixture"}"#.into()),
+        ]);
+        let user = exchange_via(
+            &agent(),
+            &format!("{origin}/token"),
+            &format!("{origin}/user"),
+            "12345",
+            "v",
+            "code",
+            true,
+            true,
+        )
+        .unwrap();
+        let grant = user.project_grant().unwrap();
+        assert_eq!(grant.state(), GrantState::Expired);
+        assert!(!grant.can_snapshot() && grant.remaining().is_none());
+        assert_eq!(grant.renewal_scope(), PROJECT_IDENTITY_ONLY_SCOPE);
+        assert_eq!(
+            grant.universe_via(&agent(), &origin, "12").err(),
+            Some(CLOUD_REAUTHORIZE)
+        );
+        let seen = wire.join().unwrap();
+        assert_eq!(seen.len(), 2);
+        assert!(seen
+            .iter()
+            .all(|r| !r.contains("ignored-fixture") && !r.contains("client_secret")));
+        let (pending, url) = user.begin_reauthorize().unwrap();
+        let q: std::collections::BTreeMap<_, _> = Url::parse(&url)
+            .unwrap()
+            .query_pairs()
+            .into_owned()
+            .collect();
+        assert_eq!(q["client_id"], "12345");
+        assert_eq!(q["scope"], PROJECT_IDENTITY_ONLY_SCOPE);
+        assert_eq!(q["code_challenge_method"], "S256");
+        assert_eq!(q["code_challenge"], challenge(&pending.verifier));
+        assert_eq!(pending.expected_sub.as_deref(), Some("fixture"));
+        assert!(
+            !q.contains_key("client_secret")
+                && !q.contains_key("refresh_token")
+                && !q.contains_key("code_verifier")
+        );
+        assert_eq!(
+            complete(pending, &AtomicBool::new(true)).err(),
+            Some("Sign-in cancelled")
+        );
+        // The active state and a profile-only identity cannot use renewal to request more scope.
+        assert!(test_identity(false).begin_reauthorize().is_err());
+        let profile: Identity = serde_json::from_str(r#"{"sub":"fixture"}"#).unwrap();
+        assert!(profile.begin_reauthorize().is_err());
+    }
+    #[test]
+    fn explicit_snapshot_renewal_retains_grant_and_rejects_account_switch() {
+        let _callback_port = CALLBACK_PORT_TEST.lock().unwrap_or_else(|e| e.into_inner());
+        let user = test_identity_with_deadline(true, Instant::now());
+        let g = user.project_grant().unwrap();
+        let (p, url) = user.begin_reauthorize().unwrap();
+        let q: std::collections::BTreeMap<_, _> = Url::parse(&url)
+            .unwrap()
+            .query_pairs()
+            .into_owned()
+            .collect();
+        assert_eq!(q["scope"], SNAPSHOT_SCOPE);
+        assert_eq!(q["client_id"], "12345");
+        assert_eq!(p.expected_sub.as_deref(), Some(user.sub.as_str()));
+        let mut other = test_identity(true);
+        other.sub = "different-fixture".into();
+        assert!(same_account(p.expected_sub.as_deref(), &other).is_err());
+        assert!(same_account(p.expected_sub.as_deref(), &user).is_ok());
+        assert_eq!(
+            complete(p, &AtomicBool::new(true)).err(),
+            Some("Sign-in cancelled")
+        );
+        assert_eq!(g.state(), GrantState::Expired);
+        assert!(user.project_grant().is_some());
+    }
+    #[test]
+    fn http_401_invalidates_shared_grant_but_403_does_not() {
+        for config in [false, true] {
+            let (origin, wire) = server(vec![(401, "{}".into())]);
+            let user = test_identity(true);
+            let grant = user.project_grant().unwrap();
+            let cloned = grant.clone();
+            let result = if config {
+                grant.config_via(&agent(), &origin, "12").map(|_| ())
+            } else {
+                grant.universe_via(&agent(), &origin, "12").map(|_| ())
+            };
+            assert_eq!(result.err(), Some(CLOUD_REAUTHORIZE));
+            assert_eq!(cloned.state(), GrantState::Rejected);
+            assert!(!cloned.can_snapshot());
+            assert_eq!(
+                cloned.universe_via(&agent(), &origin, "12").err(),
+                Some(CLOUD_REAUTHORIZE)
+            );
+            assert_eq!(
+                cloned.config_via(&agent(), &origin, "12").err(),
+                Some(CLOUD_REAUTHORIZE)
+            );
+            assert_eq!(wire.join().unwrap().len(), 1);
+        }
+        let (origin, wire) = server(vec![(403, "{}".into())]);
+        let g = test_identity(false).project_grant().unwrap();
+        assert_eq!(
+            g.universe_via(&agent(), &origin, "12").err(),
+            Some("Roblox did not grant access to this experience")
+        );
+        assert_eq!(g.state(), GrantState::Active); // Resource denial is not a token expiry.
+        assert_eq!(wire.join().unwrap().len(), 1);
+    }
+    #[test]
     fn exchange_uses_restricted_headers_and_no_secret() {
         let(t,h)=server(vec![(200,r#"{"access_token":"unit-fixture","token_type":"Bearer","scope":"openid profile","refresh_token":"unused-fixture","id_token":"ignored-fixture"}"#.into()),(200,r#"{"sub":"a-scoped-user","preferred_username":"LocalFixture"}"#.into())]);
         let who = exchange_via(
@@ -799,11 +1032,13 @@ mod wire_tests {
     #[test]
     fn in_experience_config_history_is_scoped_and_omits_values() {
         let(t,h)=server(vec![(200,r#"{"revisions":[{"version":7,"time":"2026-12-01T10:00:00Z","changes":{"internal":"must-not-display"}}]}"#.into()),(403,r#"{"error":"private text"}"#.into())]);
-        let g = ProjectGrant {
-            snapshot: false,
-            token: "unit-fixture".into(),
-            expires: Instant::now() + Duration::from_secs(10),
-        };
+        let g = ProjectGrant::new(
+            "unit-fixture".into(),
+            Instant::now() + Duration::from_secs(10),
+            false,
+            "12345",
+            true,
+        );
         let out = g.config_via(&agent(), &t, "123").unwrap();
         assert!(out.contains("7"));
         assert!(!out.contains("internal"));
@@ -829,11 +1064,13 @@ mod wire_tests {
             ),
         ] {
             let (t, h) = server(vec![(status, body.into())]);
-            let g = ProjectGrant {
-                snapshot: false,
-                token: "unit-fixture".into(),
-                expires: Instant::now() + Duration::from_secs(10),
-            };
+            let g = ProjectGrant::new(
+                "unit-fixture".into(),
+                Instant::now() + Duration::from_secs(10),
+                false,
+                "12345",
+                true,
+            );
             assert_eq!(g.universe_via(&agent(), &t, "123").err(), Some(msg));
             assert_eq!(h.join().unwrap().len(), 1)
         }
