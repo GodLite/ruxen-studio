@@ -13,10 +13,10 @@ pub fn run(c: Command, d: &Path, exe: &Path, seconds: u64) -> RR<()> {
     run_guarded(c, d, exe, seconds, None).map(|_| ())
 }
 
-/// The existing editor's read-only native inspection command needs only the
+/// The existing editor's read-only native commands need only the
 /// freshly populated private copy and a bounded JSON stdout receipt. It uses
 /// the same firewall/seccomp, profile and deadline checks as every other child.
-pub fn run_native_inspect(
+pub fn run_native_read(
     c: Command,
     d: &Path,
     exe: &Path,

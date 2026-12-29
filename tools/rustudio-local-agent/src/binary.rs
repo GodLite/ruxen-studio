@@ -162,6 +162,145 @@ pub fn verify_receipt(data: &[u8], input: &[u8]) -> RR<Receipt> {
     })
 }
 
+/// Match the existing bounded Source path convention before launching a child.
+pub fn read_path(path: &str) -> RR<Vec<String>> {
+    if path.is_empty() || path.len() > 1024 {
+        return bad("invalid instance path length");
+    }
+    let parts = path.split('/').map(str::to_string).collect::<Vec<_>>();
+    if parts.len() > 64
+        || parts.iter().any(|p| {
+            p.is_empty()
+                || p.starts_with('$')
+                || p == "."
+                || p == ".."
+                || p.chars().any(char::is_control)
+        })
+    {
+        return bad("invalid instance path");
+    }
+    Ok(parts)
+}
+
+fn read_native_json(data: &[u8], input: &[u8], fields: usize) -> RR<Value> {
+    if data.is_empty() || data.len() as u64 > MAX_RECEIPT_BYTES {
+        return bad("native read: empty or oversized receipt");
+    }
+    let v: Value = serde_json::from_slice(data).map_err(|_| "native read: invalid JSON receipt")?;
+    let o = v
+        .as_object()
+        .ok_or("native read: expected receipt object")?;
+    let hash = blake3::hash(input).to_hex();
+    if o.len() != fields
+        || v["place"] != "input.rbxl"
+        || v["blake3"].as_str() != Some(hash.as_str())
+    {
+        return bad("native read: response does not identify the exact temporary input");
+    }
+    Ok(v)
+}
+
+fn name_field(v: &Value) -> RR<&str> {
+    v.as_str()
+        .filter(|s| !s.is_empty() && s.len() <= 256 && !s.chars().any(char::is_control))
+        .ok_or_else(|| "native read: invalid name/class field".into())
+}
+
+pub fn verify_find(data: &[u8], input: &[u8], path: &[String]) -> RR<Value> {
+    let v = read_native_json(data, input, 7)?;
+    if v["path"] != serde_json::json!(path) {
+        return bad("native find: receipt path mismatch");
+    }
+    let class = name_field(&v["class"])?;
+    let children = v["children"]
+        .as_array()
+        .ok_or("native find: missing children")?;
+    let count = v["child_count"]
+        .as_u64()
+        .ok_or("native find: missing child count")?;
+    let truncated = v["truncated"]
+        .as_bool()
+        .ok_or("native find: missing truncation state")?;
+    if count > MAX_INSTANCES
+        || children.len() as u64 != count.min(250)
+        || truncated != (count > 250)
+    {
+        return bad("native find: child receipt count mismatch");
+    }
+    for child in children {
+        if child.as_object().is_none_or(|o| o.len() != 2) {
+            return bad("native find: invalid child receipt");
+        }
+        child["name"]
+            .as_str()
+            .filter(|s| s.len() <= 256 && !s.chars().any(char::is_control))
+            .ok_or("native find: invalid child name")?;
+        name_field(&child["class"])?;
+    }
+    Ok(
+        serde_json::json!({"path":path,"class":class,"children":children,"child_count":count,"truncated":truncated}),
+    )
+}
+
+pub fn verify_source(
+    data: &[u8],
+    input: &[u8],
+    path: &[String],
+    start: usize,
+    limit: usize,
+) -> RR<Value> {
+    if start == 0 || !(1..=200).contains(&limit) {
+        return bad("line starts at 1; limit 1..200");
+    }
+    let v = read_native_json(data, input, 9)?;
+    if v["path"] != serde_json::json!(path) || v["start"].as_u64() != Some(start as u64) {
+        return bad("native source: receipt path/range mismatch");
+    }
+    let class = name_field(&v["class"])?;
+    if !matches!(class, "Script" | "LocalScript" | "ModuleScript") {
+        return bad("native source: unsupported script class");
+    }
+    let hash = v["sha256"]
+        .as_str()
+        .filter(|s| {
+            s.len() == 64
+                && s.bytes()
+                    .all(|c| c.is_ascii_hexdigit() && !c.is_ascii_uppercase())
+        })
+        .ok_or("native source: invalid source fingerprint")?;
+    let bytes = v["bytes"]
+        .as_u64()
+        .filter(|n| *n <= MAX_RAW_BYTES)
+        .ok_or("native source: invalid byte count")?;
+    let total = v["total_lines"]
+        .as_u64()
+        .filter(|n| *n <= bytes + 1)
+        .ok_or("native source: invalid total line count")?;
+    let lines = v["lines"]
+        .as_array()
+        .ok_or("native source: missing lines")?;
+    if lines.len() as u64 != total.saturating_sub((start - 1) as u64).min(limit as u64) {
+        return bad("native source: selected line count mismatch");
+    }
+    let mut selected = 0usize;
+    for line in lines {
+        let line = line
+            .as_str()
+            .filter(|s| !s.contains('\n'))
+            .ok_or("native source: invalid line")?;
+        selected = selected
+            .checked_add(line.len())
+            .ok_or("native source: selected length overflow")?;
+        if selected > 32768 || selected as u64 > bytes {
+            return bad("native source: selected lines exceed byte limit");
+        }
+    }
+    Ok(
+        serde_json::json!({"path":path,"class":class,"sha256":hash,"bytes":bytes,
+        "start":start,"lines":lines,"total_lines":total}),
+    )
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -259,5 +398,34 @@ mod tests {
         r["unexpected"] = json!(true);
         assert!(verify_receipt(&serde_json::to_vec(&r).unwrap(), b).is_err());
         assert!(verify_receipt(&vec![0; (MAX_RECEIPT_BYTES + 1) as usize], b).is_err());
+    }
+    #[test]
+    fn native_find_checks_identity_path_count_and_truncation() {
+        let input = b"fixture";
+        let parts = read_path("Workspace/Fixture").unwrap();
+        let mut v = json!({"place":"input.rbxl","blake3":blake3::hash(input).to_hex().to_string(),
+            "path":parts,"class":"Folder","children":[{"name":"Part","class":"Part"}],"child_count":1,"truncated":false});
+        assert!(verify_find(&serde_json::to_vec(&v).unwrap(), input, &parts).is_ok());
+        v["truncated"] = json!(true);
+        assert!(verify_find(&serde_json::to_vec(&v).unwrap(), input, &parts).is_err());
+        assert!(read_path("Workspace/../Fixture").is_err());
+        assert!(read_path("Workspace/$reserved").is_err());
+    }
+    #[test]
+    fn native_source_checks_script_hash_range_and_byte_budget() {
+        let input = b"fixture";
+        let parts = read_path("Workspace/Script").unwrap();
+        let mut v = json!({"place":"input.rbxl","blake3":blake3::hash(input).to_hex().to_string(),
+            "path":parts,"class":"Script","sha256":"0".repeat(64),"bytes":10,
+            "start":1,"lines":["abc","def"],"total_lines":2});
+        assert!(verify_source(&serde_json::to_vec(&v).unwrap(), input, &parts, 1, 2).is_ok());
+        assert!(verify_source(&serde_json::to_vec(&v).unwrap(), b"other", &parts, 1, 2).is_err());
+        assert!(verify_source(&serde_json::to_vec(&v).unwrap(), input, &parts, 2, 2).is_err());
+        v["sha256"] = json!("not a hash");
+        assert!(verify_source(&serde_json::to_vec(&v).unwrap(), input, &parts, 1, 2).is_err());
+        v["sha256"] = json!("0".repeat(64));
+        v["lines"] = json!(["x".repeat(32769), "def"]);
+        v["bytes"] = json!(40000);
+        assert!(verify_source(&serde_json::to_vec(&v).unwrap(), input, &parts, 1, 2).is_err());
     }
 }
