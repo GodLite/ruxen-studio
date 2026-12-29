@@ -1,5 +1,6 @@
 //! RuStudio Local Agent: native Rust frontend for native Rust serialization and Play.
 //! Only private projects + known engine executables; no HTTP, shell, plugins or cloud.
+mod binary;
 mod gate;
 mod scan;
 use serde_json::{json, Value};
@@ -46,6 +47,21 @@ fn bounded(path: &Path, cap: u64) -> RR<Vec<u8>> {
     }
     Ok(b)
 }
+/// Report the stage and byte budget rather than conflating an input place
+/// with a generated XML or binary intermediate. Keep the existing read guard.
+fn bounded_named(path: &Path, cap: u64, stage: &str) -> RR<Vec<u8>> {
+    let len = check(path, false)
+        .map_err(|e| format!("{stage}: {e}"))?
+        .len();
+    if len == 0 {
+        return bad(&format!("{stage} is empty"));
+    }
+    if len > cap {
+        return bad(&format!("{stage} exceeds {cap}-byte limit ({len} bytes)"));
+    }
+    bounded(path, cap).map_err(|e| format!("{stage}: {e}").into())
+}
+
 fn dir(root: &Path, sub: &str) -> RR<PathBuf> {
     let d = root.join(sub);
     check(&d, true)?;
@@ -134,6 +150,13 @@ struct Settings {
     root: PathBuf,
     exe: PathBuf,
 }
+
+enum NativeRead<'a> {
+    Inspect,
+    Find(&'a str),
+    Source(&'a str, usize, usize),
+}
+
 impl Settings {
     fn load() -> RR<Self> {
         let r = PathBuf::from(
@@ -191,8 +214,102 @@ impl Settings {
         let mut cmd = Command::new(&self.exe);
         cmd.arg("--build").arg(&output).arg(cfg);
         gate::run(cmd, &d, &self.exe, 90)?;
-        bounded(&output, 64 * M)
+        let stage = if format == "rbxlx" {
+            "native XML conversion output"
+        } else {
+            "native binary build output"
+        };
+        bounded_named(&output, 64 * M, stage)
     }
+
+    /// Only these fixed read operations use the existing isolated native DOM
+    /// path. There is deliberately no native write or Play dispatch here.
+    fn native_read_receipt(
+        &self,
+        t: &Path,
+        bytes: &[u8],
+        op: NativeRead<'_>,
+    ) -> RR<(binary::Envelope, Vec<u8>)> {
+        let header = binary::validate(bytes)?;
+        let d = t.join(nonce());
+        let workspace = d.join("workspace");
+        let p = workspace.join("places");
+        fs::create_dir(&d)?;
+        fs::create_dir(&workspace)?;
+        fs::create_dir(&p)?;
+        fs::write(p.join("input.rbxl"), bytes)?;
+        let mut cmd = Command::new(&self.exe);
+        cmd.arg("agent-local");
+        match op {
+            NativeRead::Inspect => {
+                cmd.args(["inspect", "input.rbxl"]);
+            }
+            NativeRead::Find(path) => {
+                cmd.args(["find", "input.rbxl", path]);
+            }
+            NativeRead::Source(path, start, limit) => {
+                cmd.args([
+                    "get-source",
+                    "input.rbxl",
+                    path,
+                    &start.to_string(),
+                    &limit.to_string(),
+                ]);
+            }
+        }
+        let receipt = gate::run_native_read(cmd, &d, &self.exe, &workspace, 90)
+            .map_err(|e| format!("native read-only operation failed: {e}"))?;
+        Ok((header, receipt))
+    }
+
+    /// Inventory a binary place directly in the native editor's read-only
+    /// command. Do not materialize an expanded XML document or run Lua.
+    fn native_inspect(&self, t: &Path, name: &str, bytes: &[u8]) -> RR<Value> {
+        let (header, receipt) = self.native_read_receipt(t, bytes, NativeRead::Inspect)?;
+        let verified = binary::verify_receipt(&receipt, bytes)?;
+        Ok(json!({
+            "place":name,
+            "sha256":sha(bytes),
+            "classes":verified.classes,
+            "inspection_mode":"native_binary_dom",
+            "header_instances":header.instances,
+            "header_classes":header.classes,
+            "counted_instances":verified.counted_instances,
+            "input_bytes":bytes.len(),
+            "declared_unpacked_bytes":header.raw_bytes,
+            "chunk_count":header.chunks,
+        }))
+    }
+
+    fn native_find(&self, t: &Path, bytes: &[u8], path: &str) -> RR<Value> {
+        let parts = binary::read_path(path)?;
+        let (_, receipt) = self.native_read_receipt(t, bytes, NativeRead::Find(path))?;
+        let mut result = binary::verify_find(&receipt, bytes, &parts)?;
+        result["place_sha256"] = json!(sha(bytes));
+        result["inspection_mode"] = json!("native_binary_dom");
+        Ok(result)
+    }
+
+    fn native_get_source(
+        &self,
+        t: &Path,
+        bytes: &[u8],
+        path: &str,
+        start: usize,
+        limit: usize,
+    ) -> RR<Value> {
+        let parts = binary::read_path(path)?;
+        if start == 0 || !(1..=200).contains(&limit) {
+            return bad("line starts at 1; limit 1..200");
+        }
+        let (_, receipt) =
+            self.native_read_receipt(t, bytes, NativeRead::Source(path, start, limit))?;
+        let mut result = binary::verify_source(&receipt, bytes, &parts, start, limit)?;
+        result["place_sha256"] = json!(sha(bytes));
+        result["inspection_mode"] = json!("native_binary_dom");
+        Ok(result)
+    }
+
     fn play(
         &self,
         t: &Path,
@@ -302,7 +419,7 @@ fn main_inner(args: &[String]) -> RR<Value> {
         return bad("missing place");
     };
     valid(name, &["rbxl", "rbxlx"])?;
-    let b = bounded(&places.join(name), 32 * M)?;
+    let b = bounded_named(&places.join(name), 32 * M, "input place")?;
     let bx = ext(name);
     let op = args[0].as_str();
     if op == "play" && args.len() == 5 {
@@ -314,6 +431,22 @@ fn main_inner(args: &[String]) -> RR<Value> {
         ("qualify", 7) | ("inspect", 2) | ("find", 3) | ("get-source", 5) | ("set-source", 6)
     ) {
         return bad("bad operation or argument count");
+    }
+    if bx == "rbxl" {
+        match op {
+            "inspect" => return cfg.native_inspect(&t.0, name, &b),
+            "find" => return cfg.native_find(&t.0, &b, &args[2]),
+            "get-source" => {
+                return cfg.native_get_source(
+                    &t.0,
+                    &b,
+                    &args[2],
+                    args[3].parse()?,
+                    args[4].parse()?,
+                )
+            }
+            _ => (),
+        }
     }
     let xml = if bx == "rbxlx" && !matches!(op, "qualify" | "set-source") {
         b.clone()
