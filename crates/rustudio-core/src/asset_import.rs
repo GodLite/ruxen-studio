@@ -16,6 +16,12 @@ use rbx_dom_weak::{InstanceBuilder, WeakDom};
 
 use crate::{assets, doc, fbx, fbx_anim, mesh, texture};
 
+#[path = "gltf_skin.rs"]
+mod gltf_skin;
+#[cfg(test)]
+#[path = "gltf_skin_tests.rs"]
+mod gltf_skin_tests;
+
 /// All file extensions supported by the local asset importer.
 pub const ALL_IMPORT_EXTENSIONS: &[&str] = &[
     "rbxm", "rbxmx", "fbx", "obj", "gltf", "glb", "mesh", "zip", "png", "jpg", "jpeg", "bmp",
@@ -861,7 +867,7 @@ fn import_gltf_dom(stem: &str, bytes: &[u8], src: SiblingSource<'_>) -> Result<W
     };
 
     // Determine root nodes from the default scene (or all unreferenced nodes).
-    let scene_roots: Vec<usize> = if let Some(scenes) = json.get("scenes").and_then(|v| v.as_array()) {
+    let mut scene_roots: Vec<usize> = if let Some(scenes) = json.get("scenes").and_then(|v| v.as_array()) {
         let idx = json.get("scene").and_then(|v| v.as_u64()).unwrap_or(0) as usize;
         scenes
             .get(idx)
@@ -873,8 +879,10 @@ fn import_gltf_dom(stem: &str, bytes: &[u8], src: SiblingSource<'_>) -> Result<W
         (0..nodes.len()).collect()
     };
 
+    let skin_binding = gltf_skin::Binding::build(&json, &nodes, &mut scene_roots, &buffers, &buffer_views, &accessors)?;
     struct PrimOut {
         name: String,
+        skin_node: Option<(usize, String)>,
         geom: fbx::Geometry,
         color: [f32; 3],
         alpha: f32,
@@ -900,13 +908,23 @@ fn import_gltf_dom(stem: &str, bytes: &[u8], src: SiblingSource<'_>) -> Result<W
         };
         let local = gltf_node_matrix(node);
         let world = parent_xform * local;
-        let normal_mat = Mat3::from_mat4(world).inverse().transpose();
+        let binding = if let Some(skin) = node.get("skin") {
+            let idx = skin.as_u64().ok_or("Invalid glTF skin index")? as usize;
+            Some(skin_binding.as_ref().filter(|b| b.skin_index == idx).ok_or("Unsupported glTF skin binding")?)
+        } else { None };
+        // Skinning ignores the mesh-node transform. For the supported common
+        // bind shape, positions and normals use the bind transform instead.
+        let geometry_world = binding.map_or(world, |b| b.geometry_transform);
+        let normal_mat = Mat3::from_mat4(geometry_world).inverse().transpose();
         let node_name = node
             .get("name")
             .and_then(|n| n.as_str())
             .filter(|s| !s.is_empty())
             .map(str::to_string);
 
+        if binding.is_some() && node.get("mesh").and_then(|v|v.as_u64()).and_then(|v|meshes.get(v as usize)).and_then(|m|m.get("primitives")).and_then(|p|p.as_array()).is_none_or(|p|p.is_empty()) {
+            return Err("Unsupported glTF skin: missing mesh primitives".into());
+        }
         if let Some(mesh_idx) = node.get("mesh").and_then(|v| v.as_u64()).map(|v| v as usize) {
             if let Some(m) = meshes.get(mesh_idx) {
                 let mesh_name = m
@@ -916,19 +934,31 @@ fn import_gltf_dom(stem: &str, bytes: &[u8], src: SiblingSource<'_>) -> Result<W
                     .map(str::to_string)
                     .or_else(|| node_name.clone())
                     .unwrap_or_else(|| format!("{stem}_{mesh_idx}"));
+                let skin_node = binding.map(|_| {
+                    let mut name = node_name.clone().unwrap_or_else(||format!("Node_{node_idx}"));
+                    if name == mesh_name { name.push_str("_Node"); }
+                    (node_idx, name)
+                });
                 if let Some(prims) = m.get("primitives").and_then(|p| p.as_array()) {
                     for (pi, prim) in prims.iter().enumerate() {
                         let mode = prim.get("mode").and_then(|v| v.as_u64()).unwrap_or(4);
                         if mode != 4 {
+                            if binding.is_some(){ return Err("Unsupported glTF skin: only triangle primitives are supported".into()); }
                             continue; // only triangles
                         }
                         let Some(attrs) = prim.get("attributes").and_then(|a| a.as_object()) else {
+                            if binding.is_some(){ return Err("Unsupported glTF skin: missing primitive attributes".into()); }
                             continue;
                         };
+                        if let Some(b) = binding {
+                            b.validate_primitive(prim, attrs, &buffers, &buffer_views, &accessors)?;
+                        }
                         let Some(pos_acc) = attrs.get("POSITION").and_then(|v| v.as_u64()) else {
+                            if binding.is_some(){ return Err("Unsupported glTF skin: missing POSITION".into()); }
                             continue;
                         };
                         let Some(raw_pos) = gltf_read_vec3(&buffers, &buffer_views, &accessors, pos_acc as usize) else {
+                            if binding.is_some(){ return Err("Unsupported glTF skin: invalid POSITION accessor".into()); }
                             continue;
                         };
                         let raw_nrm = attrs
@@ -944,10 +974,27 @@ fn import_gltf_dom(stem: &str, bytes: &[u8], src: SiblingSource<'_>) -> Result<W
                                 .unwrap_or_default(),
                             None => (0..raw_pos.len()).collect(),
                         };
+                        if binding.is_some() {
+                            if raw_pos.iter().any(|p| !p.is_finite())
+                                || indices.len() < 3 || indices.len() % 3 != 0
+                                || indices.len() > gltf_skin::MAX_CORNERS
+                                || indices.iter().any(|&i| i >= raw_pos.len())
+                                || (attrs.contains_key("NORMAL") && raw_nrm.as_ref().is_none_or(|a| {
+                                    a.len() != raw_pos.len() || a.iter().any(|n| !n.is_finite())
+                                }))
+                                || (attrs.contains_key("TEXCOORD_0") && raw_uv.as_ref().is_none_or(|a| {
+                                    a.len() != raw_pos.len() || a.iter().any(|n| !n.is_finite())
+                                }))
+                            {
+                                return Err("Unsupported glTF skin: invalid or oversized triangle geometry".into());
+                            }
+                        }
                         if indices.len() < 3 {
                             continue;
                         }
-                        let flip_winding = world.determinant() < 0.0;
+                        let vertex_weights = binding.map(|b|b.vertex_weights(attrs,raw_pos.len(),&buffers,&buffer_views,&accessors)).transpose()?;
+                        let mut skin = binding.map(|b|b.empty_skin());
+                        let flip_winding = geometry_world.determinant() < 0.0;
                         let mut positions = Vec::with_capacity(indices.len());
                         let mut normals = Vec::with_capacity(indices.len());
                         let mut uvs = Vec::with_capacity(indices.len());
@@ -962,12 +1009,16 @@ fn import_gltf_dom(stem: &str, bytes: &[u8], src: SiblingSource<'_>) -> Result<W
                             else {
                                 continue;
                             };
-                            let pa = world.transform_point3(a);
-                            let pb = world.transform_point3(b);
-                            let pc = world.transform_point3(c);
+                            let pa = geometry_world.transform_point3(a);
+                            let pb = geometry_world.transform_point3(b);
+                            let pc = geometry_world.transform_point3(c);
+                            if binding.is_some() && [pa,pb,pc].iter().any(|p|!p.is_finite()){return Err("Unsupported glTF skin: nonfinite converted geometry".into());}
                             let flat = (pb - pa).cross(pc - pa).normalize_or_zero();
                             for (idx, p) in [(tri[0], pa), (tri[1], pb), (tri[2], pc)] {
                                 positions.push(p);
+                                if let (Some(s),Some(weights)) = (&mut skin,&vertex_weights) {
+                                    let (ids,w)=weights[idx];s.corner_bones.push(ids);s.corner_weights.push(w);
+                                }
                                 let n = raw_nrm
                                     .as_ref()
                                     .and_then(|ns| ns.get(idx).copied())
@@ -1061,7 +1112,8 @@ fn import_gltf_dom(stem: &str, bytes: &[u8], src: SiblingSource<'_>) -> Result<W
                         };
                         out_prims.push(PrimOut {
                             name: prim_name,
-                            geom: fbx::Geometry { positions, normals, uvs, skin: None },
+                            skin_node: skin_node.clone(),
+                            geom: fbx::Geometry { positions, normals, uvs, skin },
                             color,
                             // glTF 2.0 OPAQUE (also the default) ignores
                             // baseColorFactor.a, even when it is zero.
@@ -1090,8 +1142,8 @@ fn import_gltf_dom(stem: &str, bytes: &[u8], src: SiblingSource<'_>) -> Result<W
 
     let animations = gltf_parse_animations(&json, &nodes, &buffers, &buffer_views, &accessors, stem);
 
-    if out_prims.is_empty() && animations.is_empty() {
-        return Err("glTF file contains no triangle meshes or animations".into());
+    if out_prims.is_empty() && (skin_binding.is_some() || animations.is_empty()) {
+        return Err("glTF file contains no usable triangle meshes or animations".into());
     }
 
     let mut dom = WeakDom::new(InstanceBuilder::new("DataModel"));
@@ -1103,15 +1155,23 @@ fn import_gltf_dom(stem: &str, bytes: &[u8], src: SiblingSource<'_>) -> Result<W
         return Ok(dom);
     }
 
-    let container = if out_prims.len() > 1 || !animations.is_empty() {
+    let container = if out_prims.len() > 1 || !animations.is_empty() || skin_binding.is_some() {
         dom.insert(root, InstanceBuilder::new("Model").with_name(stem.to_string()))
     } else {
         root
     };
 
+    let mut skin_models = HashMap::<usize,Ref>::new();
+    let mut skin_parts = Vec::new();
     for (i, p) in out_prims.into_iter().enumerate() {
-        let mesh_uri = register_uri(&format!("gltf_{i}.mesh"), fbx::mesh_v2(&p.geom));
+        let mesh = if p.geom.skin.is_some() {
+            fbx::mesh_v4_skinned(&p.geom).ok_or("Unsupported glTF skin: native v4 encoding failed")?
+        } else { fbx::mesh_v2(&p.geom) };
+        let mesh_uri = register_uri(&format!("gltf_{i}.mesh"), mesh);
         let (centre, size) = bounds_of(&p.geom.positions);
+        let part_parent = if let Some((node,name)) = &p.skin_node {
+            *skin_models.entry(*node).or_insert_with(||dom.insert(container,InstanceBuilder::new("Model").with_name(name.clone())))
+        } else { container };
         let needs_sa = p.normal_tex.is_some()
             || p.rough_tex.is_some()
             || p.metal_tex.is_some()
@@ -1119,9 +1179,10 @@ fn import_gltf_dom(stem: &str, bytes: &[u8], src: SiblingSource<'_>) -> Result<W
             || (p.base_tex.is_some() && p.alpha_mode != 0);
         let direct_tex = (!needs_sa).then_some(p.base_tex.as_deref()).flatten();
         let part_ref = dom.insert(
-            container,
+            part_parent,
             mesh_part_builder(&p.name, &mesh_uri, direct_tex, centre, size, p.color, 1.0 - p.alpha),
         );
+        if p.geom.skin.is_some() { skin_parts.push((part_ref,centre)); }
         if needs_sa {
             let mut sa = InstanceBuilder::new("SurfaceAppearance")
                 .with_name("SurfaceAppearance")
@@ -1157,6 +1218,7 @@ fn import_gltf_dom(stem: &str, bytes: &[u8], src: SiblingSource<'_>) -> Result<W
             dom.insert(part_ref, sa);
         }
     }
+    if let Some(binding) = &skin_binding { gltf_skin::attach(&mut dom,&binding.bones,&skin_parts)?; }
     if !animations.is_empty() {
         let saves = dom.insert(container, InstanceBuilder::new("Model").with_name("AnimSaves"));
         for clip in &animations {

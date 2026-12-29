@@ -487,7 +487,7 @@ fn rigid_from_fbx(m_fbx: DMat4, unit: f64) -> (Vec3, Mat3) {
 /// Quantizes up to 4 bone influences into `[u16; 4]` bone indices and `[u8; 4]`
 /// weights summing to exactly 255 (falling back to `[0, 0, 0, 0]` / `[255, 0, 0, 0]`
 /// when a control point has no positive weights).
-fn quantize_weights(influences: &[(u16, f64)]) -> ([u16; 4], [u8; 4]) {
+pub(crate) fn quantize_weights(influences: &[(u16, f64)]) -> ([u16; 4], [u8; 4]) {
     let mut merged: Vec<(u16, f64)> = Vec::new();
     for &(b, w) in influences {
         if !w.is_finite() || w <= 0.0 {
